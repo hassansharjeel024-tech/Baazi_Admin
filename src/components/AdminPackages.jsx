@@ -19,6 +19,7 @@ import {
   useGetCoinPackagesQuery,
   useCreateCoinPackageMutation,
   useUpdateCoinPackageMutation,
+  useDeleteCoinPackageMutation,
 } from "../services/api/coinPackageApi";
 import { useListPaymentsQuery } from "../services/api/paymentApi";
 
@@ -193,7 +194,7 @@ function StatCard({ icon, tag, tagBg, tagColor, label, value }) {
   );
 }
 
-function PackCard({ pkg, onEdit, index = 0 }) {
+function PackCard({ pkg, onEdit, onDelete, deleting = false, index = 0 }) {
   // PACK_IMAGE set ho to wohi sab cards mein, warna backend ki image
   const imageSrc = PACK_IMAGE || pkg.image_url;
 
@@ -304,18 +305,19 @@ function PackCard({ pkg, onEdit, index = 0 }) {
             <Pencil className="w-3.5 h-3.5" />
             Edit
           </button>
-          {/* Delete ka endpoint Swagger mein nahi hai */}
           <button
             type="button"
-            disabled
-            title="Delete is not available yet (no API endpoint)"
-            className="w-12 h-10 rounded-lg inline-flex items-center justify-center cursor-not-allowed shrink-0"
-                                               style={{
+            onClick={onDelete}
+            disabled={deleting}
+            title="Delete pack"
+            aria-label={`Delete ${pkg.title || "pack"}`}
+            className="w-12 h-10 rounded-lg inline-flex items-center justify-center shrink-0 transition hover:brightness-110 disabled:opacity-50"
+            style={{
               border: "1px solid rgba(255,180,171,0.3)",
               color: index === 0 ? C.yellow : C.dangerSoft,
             }}
           >
-                        <Trash2 className="w-4 h-[18px]" />
+            <Trash2 className="w-4 h-[18px]" />
           </button>
         </div>
       </div>
@@ -337,6 +339,9 @@ export default function AdminPackages() {
   } = useListPaymentsQuery();
   const [createCoinPackage] = useCreateCoinPackageMutation();
   const [updateCoinPackage] = useUpdateCoinPackageMutation();
+  const [deleteCoinPackage, { isLoading: deletingPackage }] =
+    useDeleteCoinPackageMutation();
+  const [deleteTarget, setDeleteTarget] = useState(null); // package pending confirm
 
   const packages = packagesData ?? EMPTY_LIST;
   const loading = packagesLoading;
@@ -376,6 +381,18 @@ export default function AdminPackages() {
   function closeModal() {
     if (saving) return;
     setModal(null);
+  }
+
+  async function confirmDeletePackage() {
+    if (!deleteTarget?.id || deletingPackage) return;
+    try {
+      const message = await deleteCoinPackage(deleteTarget.id).unwrap();
+      setNotice(message || `"${deleteTarget.title || "Pack"}" deleted.`);
+      setDeleteTarget(null);
+    } catch (err) {
+      setNotice(getErrMsg(err, "Failed to delete package."));
+      setDeleteTarget(null);
+    }
   }
 
   const setField = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
@@ -528,7 +545,14 @@ export default function AdminPackages() {
         {!loading && !error && (
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6 mb-10 items-stretch">
                         {packages.slice(0, MAX_PACK_CARDS).map((p, i) => (
-              <PackCard key={p.id} pkg={p} index={i} onEdit={() => openModal("edit", p)} />
+              <PackCard
+                key={p.id}
+                pkg={p}
+                index={i}
+                onEdit={() => openModal("edit", p)}
+                onDelete={() => setDeleteTarget(p)}
+                deleting={deletingPackage && deleteTarget?.id === p.id}
+              />
             ))}
 
             {/* Add Custom Pack (Figma: Pack 4: Custom) */}
@@ -769,6 +793,16 @@ export default function AdminPackages() {
                         >
                           <Pencil className="w-[18px] h-[18px]" />
                         </button>
+                        <button
+                          type="button"
+                          aria-label="Delete"
+                          onClick={() => setDeleteTarget(p)}
+                          disabled={deletingPackage && deleteTarget?.id === p.id}
+                          className="hover:text-white transition disabled:opacity-50"
+                          style={{ color: C.dangerSoft }}
+                        >
+                          <Trash2 className="w-[18px] h-[18px]" />
+                        </button>
                       </div>
                     </td>
                   </tr>
@@ -978,6 +1012,61 @@ export default function AdminPackages() {
               )}
             </div>
           </form>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: "rgba(0,0,0,0.55)" }}
+          onClick={() => !deletingPackage && setDeleteTarget(null)}
+          role="presentation"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-pack-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[420px] rounded-2xl p-6"
+            style={{
+              backgroundColor: C.card,
+              border: `1px solid ${C.border}`,
+              fontFamily: FONT,
+            }}
+          >
+            <h2
+              id="delete-pack-title"
+              className="text-xl font-bold mb-2"
+              style={{ color: "#FFFFFF" }}
+            >
+              Delete pack?
+            </h2>
+            <p className="text-sm mb-6" style={{ color: C.grey }}>
+              Soft-delete{" "}
+              <span style={{ color: C.lime }}>{deleteTarget.title || "this pack"}</span>
+              ? This can be confirmed from the API response; the list will refresh after success.
+            </p>
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deletingPackage}
+                className="rounded-lg px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+                style={{ backgroundColor: "#1F2D63" }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeletePackage}
+                disabled={deletingPackage}
+                className="rounded-lg px-5 py-2.5 text-sm font-bold disabled:opacity-50"
+                style={{ backgroundColor: C.dangerSoft, color: "#1A1E00" }}
+              >
+                {deletingPackage ? "Deleting…" : "Delete"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </AdminLayout>

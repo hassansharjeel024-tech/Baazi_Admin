@@ -6,7 +6,9 @@ import { useListUserRewardsQuery } from "../services/api/userRewardApi";
 import {
   GRAPH_PERIODS,
   useGetCarrotDistributionQuery,
+  useGetCoinDistributionQuery,
   useGetTopBundlesQuery,
+  useGetWalletSummaryQuery,
 } from "../services/api/graphApi";
 import { getErrorMessage } from "../lib/apiHelpers";
 import { colors } from "../theme";
@@ -16,19 +18,13 @@ const EMPTY_DIST_ITEMS = [];
 const EMPTY_BUNDLE_ITEMS = [];
 const DIST_COLOR_FALLBACK = colors.primaryBright;
 
-// key wale cards live hain, baaki ki API abhi nahi hai
-const STATS = [
-  { key: "carrots", label: "Total Carrots Distributed", value: "2.14M", noteColor: colors.primaryBright, note: "All users, all time" },
-  { key: "coins", label: "Total Coins Distributed", value: "841K", noteColor: colors.accentSoft, note: "Purchased + Free" },
-  { key: "redeemed", label: "Carrots Redeemed", value: "980K", noteColor: colors.dangerSoft, note: "Via rewards shop" },
-  { key: "users", label: "Users with Transactions", value: "4,829", noteColor: colors.textLight, note: "Active all time" },
-  { key: "revenue", label: "Coin Purchases Revenue", value: "$1800", noteColor: colors.primaryBright, note: "This Month" },
-];
-
-const COIN_DIST = [
-  { label: "Bundle purchase", value: "620K", pct: 65, color: colors.accentPrimary },
-  { label: "Daily free coins", value: "118K", pct: 18, color: colors.chartPurpleAccent },
-  { label: "Streak bonus", value: "62K", pct: 12, color: colors.accentDeep },
+/** Visual chrome for wallet KPI cards — values/notes from /graph/v1/wallet-summary */
+const WALLET_STAT_META = [
+  { key: "carrots_distributed", label: "Total Carrots Distributed", noteColor: colors.primaryBright },
+  { key: "coins_distributed", label: "Total Coins Distributed", noteColor: colors.accentSoft },
+  { key: "carrots_redeemed", label: "Carrots Redeemed", noteColor: colors.dangerSoft },
+  { key: "users_with_transactions", label: "Users with Transactions", noteColor: colors.textLight },
+  { key: "coin_purchase_revenue", label: "Coin Purchases Revenue", noteColor: colors.primaryBright },
 ];
 
 const TYPE_OPTIONS = [
@@ -52,8 +48,6 @@ const GRAPH_PERIOD_OPTIONS = [
 const BORDER_COLOR = colors.border;
 const ROW_BORDER = colors.borderSoft;
 const CARD_STYLE = { backgroundColor: colors.surface, borderColor: BORDER_COLOR };
-
-const compactNumber = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 2 });
 
 function formatMoney(n) {
   return `$${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
@@ -198,15 +192,71 @@ export default function AdminWallet() {
   const [typeFilter, setTypeFilter] = useState("all");
   const [periodFilter, setPeriodFilter] = useState("all");
   const [carrotPeriod, setCarrotPeriod] = useState("weekly");
+  const [coinPeriod, setCoinPeriod] = useState("weekly");
   const [bundlesPeriod, setBundlesPeriod] = useState("weekly");
+  const [summaryPeriod, setSummaryPeriod] = useState("weekly");
   const [page, setPage] = useState(1);
 
   const safeCarrotPeriod = GRAPH_PERIODS.includes(carrotPeriod)
     ? carrotPeriod
     : "weekly";
+  const safeCoinPeriod = GRAPH_PERIODS.includes(coinPeriod) ? coinPeriod : "weekly";
   const safeBundlesPeriod = GRAPH_PERIODS.includes(bundlesPeriod)
     ? bundlesPeriod
     : "weekly";
+  const safeSummaryPeriod = GRAPH_PERIODS.includes(summaryPeriod)
+    ? summaryPeriod
+    : "weekly";
+
+  const {
+    data: walletSummaryData,
+    currentData: walletSummaryCurrent,
+    isLoading: walletSummaryLoading,
+    isFetching: walletSummaryFetching,
+    isError: walletSummaryIsError,
+    error: walletSummaryError,
+    refetch: refetchWalletSummary,
+  } = useGetWalletSummaryQuery({ period: safeSummaryPeriod });
+
+  const walletSummary =
+    walletSummaryCurrent ??
+    (walletSummaryData?.period === safeSummaryPeriod
+      ? walletSummaryData
+      : undefined);
+
+  const showSummarySkeleton =
+    walletSummaryLoading || (walletSummaryFetching && !walletSummary);
+  const showSummaryHardError = walletSummaryIsError && !walletSummary;
+  const showSummarySoftError = walletSummaryIsError && Boolean(walletSummary);
+  const summaryErrorMessage = walletSummaryIsError
+    ? getErrorMessage(
+        walletSummaryError,
+        "Unable to load wallet summary. Please try again."
+      )
+    : "";
+
+  const summaryByKey = useMemo(() => {
+    const map = {};
+    (walletSummary?.cards || []).forEach((card) => {
+      if (card?.key) map[card.key] = card;
+    });
+    return map;
+  }, [walletSummary]);
+
+  const stats = WALLET_STAT_META.map((meta) => {
+    const apiCard = summaryByKey[meta.key];
+    return {
+      key: meta.key,
+      label: apiCard?.label || meta.label,
+      noteColor: meta.noteColor,
+      note: apiCard?.note || "",
+      value: showSummarySkeleton
+        ? "…"
+        : showSummaryHardError
+          ? "—"
+          : apiCard?.value ?? "—",
+    };
+  });
 
   const {
     data: carrotDistData,
@@ -236,6 +286,31 @@ export default function AdminWallet() {
     : "";
 
   const {
+    data: coinDistData,
+    currentData: coinDistCurrent,
+    isLoading: coinDistLoading,
+    isFetching: coinDistFetching,
+    isError: coinDistIsError,
+    error: coinDistError,
+    refetch: refetchCoinDist,
+  } = useGetCoinDistributionQuery({ period: safeCoinPeriod });
+
+  const coinDist =
+    coinDistCurrent ??
+    (coinDistData?.period === safeCoinPeriod ? coinDistData : undefined);
+
+  const coinItems = coinDist?.items ?? EMPTY_DIST_ITEMS;
+  const showCoinSkeleton = coinDistLoading || (coinDistFetching && !coinDist);
+  const showCoinHardError = coinDistIsError && !coinDist;
+  const showCoinSoftError = coinDistIsError && Boolean(coinDist);
+  const coinErrorMessage = coinDistIsError
+    ? getErrorMessage(
+        coinDistError,
+        "Unable to load coin distribution. Please try again."
+      )
+    : "";
+
+  const {
     data: topBundlesData,
     currentData: topBundlesCurrent,
     isLoading: topBundlesLoading,
@@ -260,38 +335,6 @@ export default function AdminWallet() {
         "Unable to load top bundles. Please try again."
       )
     : "";
-
-  // ---- live stat cards ----
-  const liveValues = useMemo(() => {
-    const now = new Date();
-    const result = { redeemed: null, revenue: null };
-
-    if (data.rewards) {
-      const carrots = data.rewards
-        .filter((r) => r.status !== 4)
-        .reduce((sum, r) => sum + Number(r.reward?.carrot || 0), 0);
-      result.redeemed = compactNumber.format(carrots);
-    }
-
-    if (data.payments) {
-      const revenue = data.payments
-        .filter((p) => {
-          if (p.status !== 2) return false;
-          const d = new Date(p.created_at);
-          return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
-        })
-        .reduce((sum, p) => sum + Number(p.amount || 0), 0);
-      result.revenue = formatMoney(revenue);
-    }
-
-    return result;
-  }, [data.rewards, data.payments]);
-
-  const stats = STATS.map((s) => {
-    if (s.key === "redeemed") return { ...s, value: data.loading ? "-" : liveValues.redeemed ?? "-" };
-    if (s.key === "revenue") return { ...s, value: data.loading ? "-" : liveValues.revenue ?? "-" };
-    return s;
-  });
 
   // ---- Economy events (coin purchases + redemptions) ----
   const events = useMemo(() => {
@@ -364,19 +407,50 @@ export default function AdminWallet() {
             Centralized management for in-game currency and transaction audits.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => exportCsv(filtered)}
-          disabled={filtered.length === 0}
-          className="flex items-center w-[156px] h-[46px] pl-3 gap-[17.62px] rounded-lg border hover:brightness-110 transition disabled:opacity-50"
-          style={{ backgroundColor: colors.button, borderColor: BORDER_COLOR, color: colors.textLight }}
-        >
-          <Download className="w-4 h-4 shrink-0" />
-          <span className="font-['Plus_Jakarta_Sans'] font-semibold text-base leading-6 whitespace-nowrap">
-            Export Data
-          </span>
-        </button>
+        <div className="flex items-center gap-3 flex-wrap">
+          <Dropdown
+            value={safeSummaryPeriod}
+            onChange={setSummaryPeriod}
+            options={GRAPH_PERIOD_OPTIONS}
+          />
+          <button
+            type="button"
+            onClick={() => exportCsv(filtered)}
+            disabled={filtered.length === 0}
+            className="flex items-center w-[156px] h-[46px] pl-3 gap-[17.62px] rounded-lg border hover:brightness-110 transition disabled:opacity-50"
+            style={{ backgroundColor: colors.button, borderColor: BORDER_COLOR, color: colors.textLight }}
+          >
+            <Download className="w-4 h-4 shrink-0" />
+            <span className="font-['Plus_Jakarta_Sans'] font-semibold text-base leading-6 whitespace-nowrap">
+              Export Data
+            </span>
+          </button>
+        </div>
       </div>
+
+      {showSummarySoftError && (
+        <div
+          className="mb-4 rounded-lg px-4 py-3 text-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+          role="status"
+          style={{
+            color: colors.warning,
+            backgroundColor: colors.warningBg10,
+            border: `1px solid ${colors.warningBg25}`,
+          }}
+        >
+          <span>Wallet summary couldn’t refresh. Showing the last loaded results.</span>
+          <button
+            type="button"
+            onClick={() => refetchWalletSummary()}
+            disabled={walletSummaryFetching}
+            className="inline-flex items-center gap-2 font-bold hover:underline disabled:opacity-60 shrink-0"
+            style={{ color: colors.warning }}
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${walletSummaryFetching ? "animate-spin" : ""}`} aria-hidden />
+            {walletSummaryFetching ? "Refreshing…" : "Retry"}
+          </button>
+        </div>
+      )}
 
       {data.errors.length > 0 && (
         <div
@@ -391,30 +465,60 @@ export default function AdminWallet() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-6 mb-10">
-        {stats.map((s) => (
-          <div
-            key={s.label}
-            className="flex flex-col gap-1 rounded-xl border px-6 pt-6 pb-11 min-h-[207px]"
-            style={CARD_STYLE}
+      {showSummaryHardError ? (
+        <div
+          className="mb-10 rounded-xl border px-6 py-8 flex flex-col gap-3"
+          style={CARD_STYLE}
+        >
+          <p className="font-['Montserrat'] text-sm font-semibold" style={{ color: colors.dangerSoft }}>
+            Couldn’t load wallet summary
+          </p>
+          <p className="font-['Montserrat'] text-sm" style={{ color: colors.textSecondary }}>
+            {summaryErrorMessage}
+          </p>
+          <button
+            type="button"
+            onClick={() => refetchWalletSummary()}
+            disabled={walletSummaryFetching}
+            className="inline-flex items-center justify-center gap-2 h-9 px-4 rounded-lg text-sm font-bold transition hover:brightness-110 disabled:opacity-60 self-start"
+            style={{ backgroundColor: colors.button, color: colors.white }}
           >
-            <p
-              className="font-['Montserrat'] font-medium text-xs leading-4 tracking-[0.6px] uppercase min-h-[32px]"
-              style={{ color: colors.textSecondary }}
+            <RefreshCw className={`w-4 h-4 ${walletSummaryFetching ? "animate-spin" : ""}`} aria-hidden />
+            {walletSummaryFetching ? "Retrying…" : "Retry"}
+          </button>
+        </div>
+      ) : (
+        <div
+          className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-6 mb-10"
+          style={{
+            opacity: walletSummaryFetching && walletSummary && !walletSummaryIsError ? 0.9 : 1,
+            transition: "opacity 160ms ease",
+          }}
+        >
+          {stats.map((s) => (
+            <div
+              key={s.key}
+              className="flex flex-col gap-1 rounded-xl border px-6 pt-6 pb-11 min-h-[207px]"
+              style={CARD_STYLE}
             >
-              {s.label}
-            </p>
-            <p className="font-['Montserrat'] font-bold text-[37px] leading-[48px] text-white">
-              {s.value}
-            </p>
-            <div className="border-t pt-[10px]" style={{ borderColor: BORDER_COLOR }}>
-              <p className="font-['Montserrat'] font-medium text-sm leading-5" style={{ color: s.noteColor }}>
-                {s.note}
+              <p
+                className="font-['Montserrat'] font-medium text-xs leading-4 tracking-[0.6px] uppercase min-h-[32px]"
+                style={{ color: colors.textSecondary }}
+              >
+                {s.label}
               </p>
+              <p className="font-['Montserrat'] font-bold text-[37px] leading-[48px] text-white">
+                {s.value}
+              </p>
+              <div className="border-t pt-[10px]" style={{ borderColor: BORDER_COLOR }}>
+                <p className="font-['Montserrat'] font-medium text-sm leading-5" style={{ color: s.noteColor }}>
+                  {s.note || "\u00A0"}
+                </p>
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 mb-10">
         <div
@@ -500,14 +604,83 @@ export default function AdminWallet() {
 
         <div
           className="flex flex-col gap-8 rounded-2xl border px-8 pt-[31.5px] pb-8 lg:min-h-[352px]"
-          style={CARD_STYLE}
+          style={{
+            ...CARD_STYLE,
+            opacity: coinDistFetching && coinDist && !coinDistIsError ? 0.9 : 1,
+            transition: "opacity 160ms ease",
+          }}
         >
-          <h2 className="font-['Montserrat'] font-semibold text-lg leading-6" style={{ color: colors.textPrimary }}>
-            Coin distribution by type
-          </h2>
-          {COIN_DIST.map((d) => (
-            <DistBar key={d.label} {...d} />
-          ))}
+          <div className="flex items-start justify-between gap-3 flex-wrap">
+            <h2 className="font-['Montserrat'] font-semibold text-lg leading-6" style={{ color: colors.textPrimary }}>
+              Coin distribution by type
+            </h2>
+            <Dropdown
+              value={safeCoinPeriod}
+              onChange={setCoinPeriod}
+              options={GRAPH_PERIOD_OPTIONS}
+            />
+          </div>
+
+          {showCoinSoftError && (
+            <div
+              className="-mt-4 rounded-lg px-3 py-2.5 text-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
+              role="status"
+              style={{
+                color: colors.warning,
+                backgroundColor: colors.warningBg10,
+                border: `1px solid ${colors.warningBg25}`,
+              }}
+            >
+              <span>Coin distribution couldn’t refresh. Showing the last loaded results.</span>
+              <button
+                type="button"
+                onClick={() => refetchCoinDist()}
+                disabled={coinDistFetching}
+                className="inline-flex items-center gap-2 font-bold hover:underline disabled:opacity-60 shrink-0"
+                style={{ color: colors.warning }}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${coinDistFetching ? "animate-spin" : ""}`} aria-hidden />
+                {coinDistFetching ? "Refreshing…" : "Retry"}
+              </button>
+            </div>
+          )}
+
+          {showCoinHardError ? (
+            <div className="flex flex-col gap-3">
+              <p className="font-['Montserrat'] text-sm font-semibold" style={{ color: colors.dangerSoft }}>
+                Couldn’t load coin distribution
+              </p>
+              <p className="font-['Montserrat'] text-sm" style={{ color: colors.textSecondary }}>
+                {coinErrorMessage}
+              </p>
+              <button
+                type="button"
+                onClick={() => refetchCoinDist()}
+                disabled={coinDistFetching}
+                className="inline-flex items-center justify-center gap-2 h-9 px-4 rounded-lg text-sm font-bold transition hover:brightness-110 disabled:opacity-60 self-start"
+                style={{ backgroundColor: colors.button, color: colors.white }}
+              >
+                <RefreshCw className={`w-4 h-4 ${coinDistFetching ? "animate-spin" : ""}`} aria-hidden />
+                {coinDistFetching ? "Retrying…" : "Retry"}
+              </button>
+            </div>
+          ) : showCoinSkeleton ? (
+            <DistSkeleton />
+          ) : coinItems.length === 0 ? (
+            <p className="font-['Montserrat'] text-sm" style={{ color: colors.textSecondary }}>
+              No coin distribution data for this period.
+            </p>
+          ) : (
+            coinItems.map((d) => (
+              <DistBar
+                key={d.label}
+                label={d.label}
+                value={d.value}
+                pct={d.pct}
+                color={d.color}
+              />
+            ))
+          )}
         </div>
 
         <div

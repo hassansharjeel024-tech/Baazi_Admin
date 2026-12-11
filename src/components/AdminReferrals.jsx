@@ -1,68 +1,43 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   Download,
   Settings2,
   ChevronLeft,
   ChevronRight,
+  RefreshCw,
+  User,
+  X,
 } from "lucide-react";
 import AdminLayout from "./AdminLayout";
 import DataTable from "./ui/DataTable";
-
-// Top referrers photos (circular)
-import topNeonracer from "../assets/topref-neonracer.png";
-import topAliKhan from "../assets/topref-ali-khan.png";
-import topMohsinRiaz from "../assets/topref-mohsin-riaz.png";
-import topVoidx from "../assets/topref-voidx.png";
-
-// Activity log initials boxes (40x40)
-import logNeonracer from "../assets/avatar-neonracer.png";
-import logAliKhan from "../assets/avatar-ali-khan.png";
-import logMohsinRiaz from "../assets/avatar-mohsin-riaz.png";
-import logVoidx from "../assets/avatar-voidx.png";
+import {
+  GRAPH_PERIODS,
+  useGetReferralOverviewQuery,
+  useGetTopReferrersQuery,
+} from "../services/api/graphApi";
+import {
+  ADMIN_REFERRAL_PERIODS,
+  useExportAdminReferralsCsvMutation,
+  useGetAdminReferralSettingsQuery,
+  useListAdminReferralsQuery,
+  useUpdateAdminReferralSettingsMutation,
+} from "../services/api/adminReferralApi";
+import {
+  downloadBlob,
+  getErrorMessage,
+} from "../lib/apiHelpers";
 import { colors } from "../theme";
 
-// Top referrers photo size in px (change here if it doesn't match Figma)
 const TOPREF_AVATAR_SIZE = 32;
+const ACTIVITY_PAGE_SIZE = 10;
+const DEFAULT_PERIOD = "weekly";
 
-const STAT_CARDS = [
-  { label: "TOTAL REFERRALS", value: "6284" },
-  { label: "JOINED VIA REFERRALS", value: "4,901" },
-  { label: "CARROTS REWARDED", value: "980k" },
-  { label: "AVG. REFERRALS/\u200BUSERS", value: "3.4" },
-];
-
-const TOP_REFERRERS = [
-  { user: "NeonRacer", photo: topNeonracer, referred: 42, joined: 38, earned: "8,400" },
-  { user: "Ali Khan", photo: topAliKhan, referred: 31, joined: 28, earned: "6,200" },
-  { user: "Mohsin Riaz", photo: topMohsinRiaz, referred: 19, joined: 17, earned: "3,800" },
-  { user: "VoidX", photo: topVoidx, referred: 14, joined: 11, earned: "2,800" },
-];
-
-const ACTIVITY_LOG = [
-  { referrer: "NeonRacer", avatar: logNeonracer, tier: "Tier: Diamond", code: "NEON42", invited: 42, joined: 38, earned: "8,400", lastActivity: "18 Jul 2026" },
-  { referrer: "Ali Khan", avatar: logAliKhan, tier: "Tier: Platinum", code: "ALIK31", invited: 31, joined: 28, earned: "6,200", lastActivity: "17 Jul 2026" },
-  { referrer: "Mohsin Riaz", avatar: logMohsinRiaz, tier: "Tier: Gold", code: "MOHN19", invited: 19, joined: 17, earned: "3,800", lastActivity: "16 Jul 2026" },
-  { referrer: "VoidX", avatar: logVoidx, tier: "Tier: Silver", code: "VOID14", invited: 14, joined: 11, earned: "2,800", lastActivity: "14 Jul 2026" },
-];
-
-const SETTINGS = [
-  {
-    label: "Reward per referral (referrer)",
-    value: "200 CARROTS",
-    labelWidth: 154,
-    valueWidth: 79,
-  },
-  { label: "Reward for new joiner", value: "100 CARROTS" },
-  { label: "Max referrals per user", value: "UNLIMITED" },
-];
-
-// Figma-confirmed colors
 const CARD_BG = colors.surface;
-const CARD_BORDER = colors.border; // colors.accent @ 22%
+const CARD_BORDER = colors.border;
 const TEXT_MUTED = colors.textPrimary;
-const TEXT_LIGHT = colors.textLight; // table row text
-const TEXT_GREY = colors.textSecondary; // last activity dates
-const ACCENT = colors.primaryBright; // Figma text accent on this screen
+const TEXT_LIGHT = colors.textLight;
+const TEXT_GREY = colors.textSecondary;
+const ACCENT = colors.primaryBright;
 const TABLE_HEAD_BG = colors.surfaceElevated;
 const BUTTON_BORDER = colors.primaryPale;
 const CODE_CHIP_BG = colors.backgroundInk;
@@ -90,7 +65,6 @@ const numThStyle = {
   width: "1%",
 };
 
-// Top referrers row text (Figma-confirmed)
 const nameStyle = {
   fontWeight: 700,
   fontSize: 16,
@@ -115,7 +89,6 @@ const earnedCellStyle = {
   padding: "16px 24px",
 };
 
-// Activity log row text (Figma-confirmed)
 const logNameStyle = {
   ...FONT_JAKARTA,
   fontWeight: 700,
@@ -144,9 +117,209 @@ const logDateStyle = {
   textAlign: "right",
 };
 
+const OVERVIEW_CARDS = [
+  { key: "total_referrals_label", label: "TOTAL REFERRALS" },
+  { key: "joined_via_referrals_label", label: "JOINED VIA REFERRALS" },
+  { key: "carrots_rewarded_label", label: "CARROTS REWARDED" },
+  { key: "avg_referrals_per_user_label", label: "AVG. REFERRALS/\u200BUSERS" },
+];
+
+function formatActivityDate(value) {
+  if (!value) return "-";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "-";
+  return d.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+function AvatarImg({ src, alt, size, rounded = "full", squareBorder = false }) {
+  const [failed, setFailed] = useState(false);
+  if (!src || failed) {
+    return (
+      <span
+        className="shrink-0 flex items-center justify-center"
+        style={{
+          width: size,
+          height: size,
+          borderRadius: rounded === "full" ? "9999px" : 4,
+          backgroundColor: AVATAR_BG,
+          border: squareBorder ? `1px solid ${AVATAR_BORDER}` : undefined,
+          color: ACCENT,
+        }}
+        aria-hidden
+      >
+        <User size={Math.max(12, Math.floor(size * 0.45))} />
+      </span>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={alt || ""}
+      className="object-cover shrink-0"
+      style={{
+        width: size,
+        height: size,
+        borderRadius: rounded === "full" ? "9999px" : 4,
+        backgroundColor: AVATAR_BG,
+        border: squareBorder ? `1px solid ${AVATAR_BORDER}` : undefined,
+      }}
+      onError={() => setFailed(true)}
+    />
+  );
+}
+
+function SoftError({ message, onRetry, isRetrying }) {
+  return (
+    <div
+      className="mb-4 rounded-lg px-4 py-3 text-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+      role="status"
+      style={{
+        ...FONT_MONT,
+        color: colors.warning,
+        backgroundColor: colors.warningBg10,
+        border: `1px solid ${colors.warningBg25}`,
+      }}
+    >
+      <span>{message}</span>
+      <button
+        type="button"
+        onClick={onRetry}
+        disabled={isRetrying}
+        className="inline-flex items-center gap-2 font-bold hover:underline disabled:opacity-60 shrink-0"
+        style={{ color: colors.warning }}
+      >
+        <RefreshCw className={`w-3.5 h-3.5 ${isRetrying ? "animate-spin" : ""}`} aria-hidden />
+        {isRetrying ? "Refreshing…" : "Retry"}
+      </button>
+    </div>
+  );
+}
+
 export default function AdminReferrals() {
+  const [period, setPeriod] = useState(DEFAULT_PERIOD);
+  const safePeriod = ADMIN_REFERRAL_PERIODS.includes(period)
+    ? period
+    : GRAPH_PERIODS.includes(period)
+      ? period
+      : "weekly";
   const [page, setPage] = useState(1);
-  const totalPages = 2;
+
+  const PERIOD_OPTIONS = [
+    { value: "weekly", label: "Weekly" },
+    { value: "monthly", label: "Monthly" },
+    { value: "yearly", label: "Yearly" },
+  ];
+  const [notice, setNotice] = useState("");
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsForm, setSettingsForm] = useState({
+    referrer_reward: "",
+    joiner_reward: "",
+    max_referrals_per_user: "",
+    status: 1,
+  });
+  const [settingsError, setSettingsError] = useState("");
+  const [savingSettings, setSavingSettings] = useState(false);
+  const activitySectionRef = useRef(null);
+
+  const {
+    data: overviewData,
+    currentData: overviewCurrent,
+    isLoading: overviewLoading,
+    isFetching: overviewFetching,
+    isError: overviewIsError,
+    error: overviewError,
+    refetch: refetchOverview,
+  } = useGetReferralOverviewQuery({ period: safePeriod });
+
+  const overview =
+    overviewCurrent ??
+    (overviewData?.period === safePeriod ? overviewData : undefined);
+
+  const {
+    data: topData,
+    currentData: topCurrent,
+    isLoading: topLoading,
+    isFetching: topFetching,
+    isError: topIsError,
+    error: topError,
+    refetch: refetchTop,
+  } = useGetTopReferrersQuery({ period: safePeriod, limit: 5 });
+
+  const topPayload =
+    topCurrent ?? (topData?.period === safePeriod ? topData : undefined);
+  const topItems = topPayload?.items ?? [];
+
+  const {
+    data: settings,
+    isLoading: settingsLoading,
+    isFetching: settingsFetching,
+    isError: settingsIsError,
+    error: settingsErr,
+    refetch: refetchSettings,
+  } = useGetAdminReferralSettingsQuery();
+
+  const [updateSettings] = useUpdateAdminReferralSettingsMutation();
+  const [exportCsv, { isLoading: exporting }] =
+    useExportAdminReferralsCsvMutation();
+
+  const {
+    data: listPayload,
+    isLoading: listLoading,
+    isFetching: listFetching,
+    isError: listIsError,
+    error: listError,
+    refetch: refetchList,
+  } = useListAdminReferralsQuery({
+    period: safePeriod,
+    page,
+    limit: ACTIVITY_PAGE_SIZE,
+  });
+
+  const activityRows = listPayload?.data ?? [];
+  const meta = listPayload?.meta ?? {
+    total: 0,
+    limit: ACTIVITY_PAGE_SIZE,
+    page: 1,
+    pages: 1,
+  };
+  const totalPages = Math.max(1, meta.pages || 1);
+  const safePage = Math.min(page, totalPages);
+
+  const showOverviewSkeleton = overviewLoading || (overviewFetching && !overview);
+  const showOverviewHard = overviewIsError && !overview;
+  const showOverviewSoft = overviewIsError && Boolean(overview);
+
+  const showTopSkeleton = topLoading || (topFetching && !topPayload);
+  const showTopHard = topIsError && !topPayload;
+  const showTopSoft = topIsError && Boolean(topPayload);
+
+  const showListSkeleton = listLoading || (listFetching && !listPayload);
+  const showListHard = listIsError && !listPayload;
+  const showListSoft = listIsError && Boolean(listPayload);
+
+  const settingsRows = useMemo(() => {
+    if (!settings) return [];
+    return [
+      {
+        label: "Reward per referral (referrer)",
+        value: `${settings.referrer_reward} CARROTS`,
+        labelWidth: 154,
+        valueWidth: 79,
+      },
+      {
+        label: "Reward for new joiner",
+        value: `${settings.joiner_reward} CARROTS`,
+      },
+      {
+        label: "Max referrals per user",
+        value: settings.max_referrals_label,
+      },
+    ];
+  }, [settings]);
 
   const topReferrerColumns = useMemo(
     () => [
@@ -157,17 +330,12 @@ export default function AdminReferrals() {
         cellStyle: { padding: "16px 24px" },
         render: (row) => (
           <div className="flex items-center gap-3">
-            <img
-              src={row.photo}
-              alt={row.user}
-              className="rounded-full object-cover shrink-0"
-              style={{
-                width: TOPREF_AVATAR_SIZE,
-                height: TOPREF_AVATAR_SIZE,
-                backgroundColor: AVATAR_BG,
-              }}
+            <AvatarImg
+              src={row.avatar}
+              alt={row.display_name}
+              size={TOPREF_AVATAR_SIZE}
             />
-            <span style={nameStyle}>{row.user}</span>
+            <span style={nameStyle}>{row.display_name}</span>
           </div>
         ),
       },
@@ -193,7 +361,7 @@ export default function AdminReferrals() {
         headerStyle: numThStyle,
         cellClassName: "text-right",
         cellStyle: earnedCellStyle,
-        accessor: "earned",
+        accessor: "earned_label",
       },
     ],
     []
@@ -208,21 +376,20 @@ export default function AdminReferrals() {
         cellStyle: { padding: "16px 24px" },
         render: (row) => (
           <div className="flex items-center gap-3">
-            <img
+            <AvatarImg
               src={row.avatar}
-              alt={row.referrer}
-              className="shrink-0"
-              style={{
-                width: 40,
-                height: 40,
-                borderRadius: 4,
-                backgroundColor: AVATAR_BG,
-                border: `1px solid ${AVATAR_BORDER}`,
-              }}
+              alt={row.display_name}
+              size={40}
+              rounded="square"
+              squareBorder
             />
             <div className="min-w-0">
-              <p style={logNameStyle}>{row.referrer}</p>
-              <p style={{ fontSize: 14, lineHeight: "24px", color: TEXT_GREY }}>{row.tier}</p>
+              <p style={logNameStyle}>{row.display_name}</p>
+              {row.tier ? (
+                <p style={{ fontSize: 14, lineHeight: "24px", color: TEXT_GREY }}>
+                  {row.tier}
+                </p>
+              ) : null}
             </div>
           </div>
         ),
@@ -251,7 +418,7 @@ export default function AdminReferrals() {
               lineHeight: "24px",
             }}
           >
-            {row.code}
+            {row.referral_code}
           </span>
         ),
       },
@@ -281,7 +448,7 @@ export default function AdminReferrals() {
         headerStyle: { ...thStyle, width: "18.7%", textAlign: "right" },
         cellClassName: "text-right",
         cellStyle: earnedCellStyle,
-        accessor: "earned",
+        accessor: "earned_label",
       },
       {
         key: "lastActivity",
@@ -294,17 +461,87 @@ export default function AdminReferrals() {
         ),
         headerStyle: { ...thStyle, width: "18.5%", textAlign: "right" },
         cellStyle: logDateStyle,
-        accessor: "lastActivity",
+        render: (row) => formatActivityDate(row.last_activity_at),
       },
     ],
     []
   );
 
+  async function handleExport() {
+    setNotice("");
+    try {
+      const result = await exportCsv({ period: safePeriod }).unwrap();
+      downloadBlob(result.blob, result.filename);
+      setNotice("Referrals exported successfully.");
+    } catch (err) {
+      setNotice(getErrorMessage(err, "Failed to export referrals."));
+    }
+  }
+
+  function openSettingsEditor() {
+    if (!settings) return;
+    setSettingsForm({
+      referrer_reward: String(settings.referrer_reward ?? ""),
+      joiner_reward: String(settings.joiner_reward ?? ""),
+      max_referrals_per_user:
+        settings.max_referrals_per_user === null ||
+        settings.max_referrals_per_user === undefined
+          ? ""
+          : String(settings.max_referrals_per_user),
+      status: settings.status === 2 ? 2 : 1,
+    });
+    setSettingsError("");
+    setSettingsOpen(true);
+  }
+
+  async function handleSaveSettings(e) {
+    e.preventDefault();
+    setSettingsError("");
+    const referrer_reward = Number(settingsForm.referrer_reward);
+    const joiner_reward = Number(settingsForm.joiner_reward);
+    if (!Number.isFinite(referrer_reward) || referrer_reward < 0) {
+      setSettingsError("Referrer reward must be a valid number.");
+      return;
+    }
+    if (!Number.isFinite(joiner_reward) || joiner_reward < 0) {
+      setSettingsError("Joiner reward must be a valid number.");
+      return;
+    }
+    const maxRaw = String(settingsForm.max_referrals_per_user || "").trim();
+    let max_referrals_per_user = null;
+    if (maxRaw !== "") {
+      max_referrals_per_user = Number(maxRaw);
+      if (!Number.isFinite(max_referrals_per_user) || max_referrals_per_user < 1) {
+        setSettingsError("Max referrals must be empty (unlimited) or at least 1.");
+        return;
+      }
+    }
+
+    setSavingSettings(true);
+    try {
+      await updateSettings({
+        referrer_reward,
+        joiner_reward,
+        max_referrals_per_user,
+        status: settingsForm.status === 2 ? 2 : 1,
+      }).unwrap();
+      setSettingsOpen(false);
+      setNotice("Referral settings updated.");
+    } catch (err) {
+      setSettingsError(getErrorMessage(err, "Failed to update settings."));
+    } finally {
+      setSavingSettings(false);
+    }
+  }
+
+  function scrollToActivity() {
+    activitySectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   return (
     <AdminLayout>
       <div style={FONT_MONT}>
-        {/* Header */}
-        <div className="flex items-start justify-between mb-10">
+        <div className="flex items-start justify-between mb-10 flex-wrap gap-3">
           <div>
             <h1
               style={{
@@ -327,62 +564,139 @@ export default function AdminReferrals() {
               Manage network expansion and conversion performance.
             </p>
           </div>
-          <button
-            className="flex items-center rounded-lg"
+          <div className="flex items-center gap-3 flex-wrap">
+            <div className="relative inline-block">
+              <select
+                value={safePeriod}
+                onChange={(e) => {
+                  setPeriod(e.target.value);
+                  setPage(1);
+                }}
+                className="appearance-none rounded-lg pl-4 pr-10 py-2.5 text-sm focus:outline-none"
+                style={{
+                  ...FONT_MONT,
+                  backgroundColor: colors.button,
+                  border: `1px solid ${CARD_BORDER}`,
+                  color: colors.textLight,
+                }}
+                aria-label="Referral period"
+              >
+                {PERIOD_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={handleExport}
+              disabled={exporting}
+              className="flex items-center rounded-lg disabled:opacity-60"
+              style={{
+                ...FONT_JAKARTA,
+                backgroundColor: colors.button,
+                border: `1px solid ${CARD_BORDER}`,
+                padding: "10px 33.64px 10px 24px",
+                gap: "17.62px",
+                fontWeight: 600,
+                fontSize: 16,
+                lineHeight: "24px",
+                color: colors.textLight,
+              }}
+            >
+              <Download size={16} color={colors.textLight} />
+              {exporting ? "Exporting…" : "Export Data"}
+            </button>
+          </div>
+        </div>
+
+        {notice ? (
+          <div
+            className="mb-4 rounded-lg px-4 py-3 text-sm"
             style={{
-              ...FONT_JAKARTA,
-              backgroundColor: colors.button,
-              border: `1px solid ${CARD_BORDER}`,
-              padding: "10px 33.64px 10px 24px",
-              gap: "17.62px",
-              fontWeight: 600,
-              fontSize: 16,
-              lineHeight: "24px",
-              color: colors.textLight,
+              color: colors.textPrimary,
+              backgroundColor: colors.primaryBg10,
+              border: `1px solid ${colors.border}`,
             }}
           >
-            <Download size={16} color={colors.textLight} />
-            Export Data
-          </button>
-        </div>
+            {notice}
+          </div>
+        ) : null}
 
-        {/* Stat cards */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
-          {STAT_CARDS.map((card) => (
-            <div
-              key={card.label}
-              className="rounded-xl flex flex-col gap-1"
-              style={{ ...cardStyle, padding: "24px 24px 36px 24px" }}
+        {showOverviewSoft && (
+          <SoftError
+            message="Referral overview couldn’t refresh. Showing the last loaded results."
+            onRetry={() => refetchOverview()}
+            isRetrying={overviewFetching}
+          />
+        )}
+
+        {showOverviewHard ? (
+          <div
+            className="mb-8 rounded-xl px-6 py-8"
+            style={cardStyle}
+          >
+            <p className="text-sm font-semibold mb-2" style={{ color: colors.dangerSoft }}>
+              Couldn’t load referral overview
+            </p>
+            <p className="text-sm mb-3" style={{ color: TEXT_GREY }}>
+              {getErrorMessage(overviewError, "Unable to load referral overview.")}
+            </p>
+            <button
+              type="button"
+              onClick={() => refetchOverview()}
+              disabled={overviewFetching}
+              className="inline-flex items-center gap-2 text-sm font-bold"
+              style={{ color: ACCENT }}
             >
-              <p
-                style={{
-                  fontWeight: 500,
-                  fontSize: 16,
-                  lineHeight: "24px",
-                  letterSpacing: "-0.8px",
-                  textTransform: "uppercase",
-                  color: TEXT_MUTED,
-                  minHeight: 48,
-                }}
+              <RefreshCw className={`w-4 h-4 ${overviewFetching ? "animate-spin" : ""}`} />
+              Retry
+            </button>
+          </div>
+        ) : (
+          <div
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8"
+            style={{
+              opacity: overviewFetching && overview && !overviewIsError ? 0.9 : 1,
+              transition: "opacity 160ms ease",
+            }}
+          >
+            {OVERVIEW_CARDS.map((card) => (
+              <div
+                key={card.key}
+                className="rounded-xl flex flex-col gap-1"
+                style={{ ...cardStyle, padding: "24px 24px 36px 24px" }}
               >
-                {card.label}
-              </p>
-              <p
-                style={{
-                  fontWeight: 700,
-                  fontSize: 32,
-                  lineHeight: "48px",
-                  color: colors.white,
-                }}
-              >
-                {card.value}
-              </p>
-            </div>
-          ))}
-        </div>
+                <p
+                  style={{
+                    fontWeight: 500,
+                    fontSize: 16,
+                    lineHeight: "24px",
+                    letterSpacing: "-0.8px",
+                    textTransform: "uppercase",
+                    color: TEXT_MUTED,
+                    minHeight: 48,
+                  }}
+                >
+                  {card.label}
+                </p>
+                <p
+                  style={{
+                    fontWeight: 700,
+                    fontSize: 32,
+                    lineHeight: "48px",
+                    color: colors.white,
+                  }}
+                >
+                  {showOverviewSkeleton ? "…" : overview?.[card.key] ?? "—"}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-[358.4fr_545.6fr] gap-4 mb-8">
-          {/* Referral program settings */}
           <div className="rounded-xl flex flex-col" style={cardStyle}>
             <div
               className="flex items-center justify-between"
@@ -405,75 +719,104 @@ export default function AdminReferrals() {
             </div>
 
             <div className="flex-1" style={{ padding: "20px 24px 0 24px" }}>
-              {SETTINGS.map((setting) => (
-                <div
-                  key={setting.label}
-                  className="flex items-center justify-between gap-4"
-                  style={{
-                    padding: "18px 0",
-                    borderBottom: `1px solid ${CARD_BORDER}`,
-                  }}
-                >
-                  <span
-                    style={{
-                      width: setting.labelWidth,
-                      fontWeight: 400,
-                      fontSize: 16,
-                      lineHeight: "24px",
-                      color: TEXT_MUTED,
-                    }}
+              {settingsIsError && !settings ? (
+                <div className="py-4">
+                  <p className="text-sm mb-2" style={{ color: colors.dangerSoft }}>
+                    {getErrorMessage(settingsErr, "Unable to load settings.")}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => refetchSettings()}
+                    disabled={settingsFetching}
+                    className="text-sm font-bold"
+                    style={{ color: ACCENT }}
                   >
-                    {setting.label}
-                  </span>
-                  <span
-                    className="text-right"
-                    style={{
-                      width: setting.valueWidth,
-                      fontWeight: 500,
-                      fontSize: 16,
-                      lineHeight: "24px",
-                      color: ACCENT,
-                    }}
-                  >
-                    {setting.value}
-                  </span>
+                    Retry
+                  </button>
                 </div>
-              ))}
-              <div
-                className="flex items-center justify-between gap-4"
-                style={{ padding: "18px 0" }}
-              >
-                <span
-                  style={{
-                    fontWeight: 400,
-                    fontSize: 16,
-                    lineHeight: "24px",
-                    color: TEXT_MUTED,
-                  }}
-                >
-                  Program status
-                </span>
-                <span
-                  className="flex items-center gap-2"
-                  style={{
-                    fontWeight: 700,
-                    fontSize: 16,
-                    lineHeight: "24px",
-                    color: ACCENT,
-                  }}
-                >
-                  <span
-                    className="w-2 h-2 rounded-full"
-                    style={{ backgroundColor: ACCENT }}
-                  />
-                  ACTIVE
-                </span>
-              </div>
+              ) : settingsLoading && !settings ? (
+                <p className="py-6 text-sm" style={{ color: TEXT_GREY }}>
+                  Loading settings…
+                </p>
+              ) : (
+                <>
+                  {settingsRows.map((setting) => (
+                    <div
+                      key={setting.label}
+                      className="flex items-center justify-between gap-4"
+                      style={{
+                        padding: "18px 0",
+                        borderBottom: `1px solid ${CARD_BORDER}`,
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: setting.labelWidth,
+                          fontWeight: 400,
+                          fontSize: 16,
+                          lineHeight: "24px",
+                          color: TEXT_MUTED,
+                        }}
+                      >
+                        {setting.label}
+                      </span>
+                      <span
+                        className="text-right"
+                        style={{
+                          width: setting.valueWidth,
+                          fontWeight: 500,
+                          fontSize: 16,
+                          lineHeight: "24px",
+                          color: ACCENT,
+                        }}
+                      >
+                        {setting.value}
+                      </span>
+                    </div>
+                  ))}
+                  <div
+                    className="flex items-center justify-between gap-4"
+                    style={{ padding: "18px 0" }}
+                  >
+                    <span
+                      style={{
+                        fontWeight: 400,
+                        fontSize: 16,
+                        lineHeight: "24px",
+                        color: TEXT_MUTED,
+                      }}
+                    >
+                      Program status
+                    </span>
+                    <span
+                      className="flex items-center gap-2"
+                      style={{
+                        fontWeight: 700,
+                        fontSize: 16,
+                        lineHeight: "24px",
+                        color: ACCENT,
+                      }}
+                    >
+                      <span
+                        className="w-2 h-2 rounded-full"
+                        style={{
+                          backgroundColor:
+                            settings?.status === 2 ? colors.dangerSoft : ACCENT,
+                        }}
+                      />
+                      {settings?.status_label || "ACTIVE"}
+                    </span>
+                  </div>
+                </>
+              )}
             </div>
 
             <div style={{ padding: "12px 24px 24px 24px" }}>
               <button
-                className="w-full rounded-lg"
+                type="button"
+                onClick={openSettingsEditor}
+                disabled={!settings || settingsLoading}
+                className="w-full rounded-lg disabled:opacity-50"
                 style={{
                   ...FONT_JAKARTA,
                   padding: "12px 0",
@@ -490,7 +833,6 @@ export default function AdminReferrals() {
             </div>
           </div>
 
-          {/* Top referrers */}
           <div className="rounded-xl overflow-hidden" style={cardStyle}>
             <div
               className="flex items-center justify-between"
@@ -510,6 +852,8 @@ export default function AdminReferrals() {
                 Top referrers
               </h2>
               <button
+                type="button"
+                onClick={scrollToActivity}
                 style={{
                   fontWeight: 500,
                   fontSize: 16,
@@ -520,21 +864,59 @@ export default function AdminReferrals() {
                 View all
               </button>
             </div>
-            <DataTable
-              scrollable={false}
-              tableClassName="w-full"
-              theadRowStyle={{ backgroundColor: TABLE_HEAD_BG }}
-              columns={topReferrerColumns}
-              data={TOP_REFERRERS}
-              getRowKey={(row) => row.user}
-              divided="top"
-              divider={`1px solid ${CARD_BORDER}`}
-            />
+
+            {showTopSoft && (
+              <div className="px-4 pt-3">
+                <SoftError
+                  message="Top referrers couldn’t refresh. Showing the last loaded results."
+                  onRetry={() => refetchTop()}
+                  isRetrying={topFetching}
+                />
+              </div>
+            )}
+
+            {showTopHard ? (
+              <div className="p-6">
+                <p className="text-sm mb-2" style={{ color: colors.dangerSoft }}>
+                  {getErrorMessage(topError, "Unable to load top referrers.")}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => refetchTop()}
+                  className="text-sm font-bold"
+                  style={{ color: ACCENT }}
+                >
+                  Retry
+                </button>
+              </div>
+            ) : showTopSkeleton ? (
+              <p className="p-6 text-sm" style={{ color: TEXT_GREY }}>
+                Loading top referrers…
+              </p>
+            ) : topItems.length === 0 ? (
+              <p className="p-6 text-sm" style={{ color: TEXT_GREY }}>
+                No top referrers for this period.
+              </p>
+            ) : (
+              <DataTable
+                scrollable={false}
+                tableClassName="w-full"
+                theadRowStyle={{ backgroundColor: TABLE_HEAD_BG }}
+                columns={topReferrerColumns}
+                data={topItems}
+                getRowKey={(row) => String(row.user_id ?? row.display_name)}
+                divided="top"
+                divider={`1px solid ${CARD_BORDER}`}
+              />
+            )}
           </div>
         </div>
 
-        {/* Referral activity log */}
-        <div className="rounded-xl overflow-hidden" style={cardStyle}>
+        <div
+          ref={activitySectionRef}
+          className="rounded-xl overflow-hidden"
+          style={cardStyle}
+        >
           <div
             style={{
               padding: "24px",
@@ -552,18 +934,52 @@ export default function AdminReferrals() {
               Referral activity log
             </h2>
           </div>
-          <DataTable
-            tableClassName="w-full"
-            tableStyle={{ tableLayout: "fixed", minWidth: 900 }}
-            theadRowStyle={{ backgroundColor: TABLE_HEAD_BG }}
-            columns={activityColumns}
-            data={ACTIVITY_LOG}
-            getRowKey={(row) => row.code}
-            divided="top"
-            divider={`1px solid ${CARD_BORDER}`}
-          />
 
-          {/* Footer: count + numbered pagination */}
+          {showListSoft && (
+            <div className="px-4 pt-3">
+              <SoftError
+                message="Referral activity couldn’t refresh. Showing the last loaded results."
+                onRetry={() => refetchList()}
+                isRetrying={listFetching}
+              />
+            </div>
+          )}
+
+          {showListHard ? (
+            <div className="p-6">
+              <p className="text-sm mb-2" style={{ color: colors.dangerSoft }}>
+                {getErrorMessage(listError, "Unable to load referral activity.")}
+              </p>
+              <button
+                type="button"
+                onClick={() => refetchList()}
+                className="text-sm font-bold"
+                style={{ color: ACCENT }}
+              >
+                Retry
+              </button>
+            </div>
+          ) : showListSkeleton ? (
+            <p className="p-6 text-sm" style={{ color: TEXT_GREY }}>
+              Loading referral activity…
+            </p>
+          ) : activityRows.length === 0 ? (
+            <p className="p-6 text-sm" style={{ color: TEXT_GREY }}>
+              No referrers found for this period.
+            </p>
+          ) : (
+            <DataTable
+              tableClassName="w-full"
+              tableStyle={{ tableLayout: "fixed", minWidth: 900 }}
+              theadRowStyle={{ backgroundColor: TABLE_HEAD_BG }}
+              columns={activityColumns}
+              data={activityRows}
+              getRowKey={(row) => String(row.id)}
+              divided="top"
+              divider={`1px solid ${CARD_BORDER}`}
+            />
+          )}
+
           <div
             className="flex items-center justify-between"
             style={{
@@ -579,34 +995,42 @@ export default function AdminReferrals() {
                 color: CARD_BORDER,
               }}
             >
-              Showing {ACTIVITY_LOG.length} of 248 referrers
+              Showing {activityRows.length} of {meta.total ?? 0} referrers
             </p>
             <div className="flex items-center gap-2">
               <button
+                type="button"
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                disabled={page === 1}
+                disabled={safePage <= 1 || showListSkeleton}
                 className="w-8 h-8 rounded flex items-center justify-center disabled:opacity-40"
                 style={{ border: `1px solid ${CARD_BORDER}`, color: TEXT_LIGHT }}
               >
                 <ChevronLeft size={16} />
               </button>
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((n) => (
-                <button
-                  key={n}
-                  onClick={() => setPage(n)}
-                  className="w-8 h-8 rounded flex items-center justify-center text-sm font-medium"
-                  style={
-                    n === page
-                      ? { backgroundColor: ACCENT, color: colors.surfacePanel }
-                      : { border: `1px solid ${CARD_BORDER}`, color: TEXT_LIGHT }
-                  }
-                >
-                  {n}
-                </button>
-              ))}
+              {Array.from({ length: Math.min(totalPages, 7) }, (_, i) => {
+                const start = Math.max(1, Math.min(safePage - 3, totalPages - 6));
+                return start + i;
+              })
+                .filter((n) => n >= 1 && n <= totalPages)
+                .map((n) => (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setPage(n)}
+                    className="w-8 h-8 rounded flex items-center justify-center text-sm font-medium"
+                    style={
+                      n === safePage
+                        ? { backgroundColor: ACCENT, color: colors.surfacePanel }
+                        : { border: `1px solid ${CARD_BORDER}`, color: TEXT_LIGHT }
+                    }
+                  >
+                    {n}
+                  </button>
+                ))}
               <button
+                type="button"
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                disabled={page === totalPages}
+                disabled={safePage >= totalPages || showListSkeleton}
                 className="w-8 h-8 rounded flex items-center justify-center disabled:opacity-40"
                 style={{ border: `1px solid ${CARD_BORDER}`, color: TEXT_LIGHT }}
               >
@@ -616,6 +1040,160 @@ export default function AdminReferrals() {
           </div>
         </div>
       </div>
+
+      {settingsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: colors.overlay }}
+          onClick={() => !savingSettings && setSettingsOpen(false)}
+          role="presentation"
+        >
+          <form
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="referral-settings-title"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSaveSettings}
+            className="w-full max-w-[420px] rounded-2xl p-6"
+            style={{
+              backgroundColor: colors.surface,
+              border: `1px solid ${CARD_BORDER}`,
+              boxShadow: `0 25px 50px -12px ${colors.shadow}`,
+              ...FONT_MONT,
+            }}
+          >
+            <div className="flex items-start justify-between gap-3 mb-4">
+              <h2
+                id="referral-settings-title"
+                style={{
+                  fontWeight: 700,
+                  fontSize: 20,
+                  lineHeight: "28px",
+                  color: colors.textPrimary,
+                }}
+              >
+                Edit settings
+              </h2>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                disabled={savingSettings}
+                aria-label="Close"
+                style={{ color: colors.textSecondary }}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="flex flex-col gap-4">
+              <label className="flex flex-col gap-1 text-sm" style={{ color: TEXT_MUTED }}>
+                Reward per referral (referrer)
+                <input
+                  type="number"
+                  min="0"
+                  value={settingsForm.referrer_reward}
+                  onChange={(e) =>
+                    setSettingsForm((f) => ({ ...f, referrer_reward: e.target.value }))
+                  }
+                  className="rounded-lg px-3 py-2 text-sm"
+                  style={{
+                    backgroundColor: colors.surfaceElevated,
+                    border: `1px solid ${CARD_BORDER}`,
+                    color: colors.white,
+                  }}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm" style={{ color: TEXT_MUTED }}>
+                Reward for new joiner
+                <input
+                  type="number"
+                  min="0"
+                  value={settingsForm.joiner_reward}
+                  onChange={(e) =>
+                    setSettingsForm((f) => ({ ...f, joiner_reward: e.target.value }))
+                  }
+                  className="rounded-lg px-3 py-2 text-sm"
+                  style={{
+                    backgroundColor: colors.surfaceElevated,
+                    border: `1px solid ${CARD_BORDER}`,
+                    color: colors.white,
+                  }}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm" style={{ color: TEXT_MUTED }}>
+                Max referrals per user (blank = unlimited)
+                <input
+                  type="number"
+                  min="1"
+                  value={settingsForm.max_referrals_per_user}
+                  onChange={(e) =>
+                    setSettingsForm((f) => ({
+                      ...f,
+                      max_referrals_per_user: e.target.value,
+                    }))
+                  }
+                  className="rounded-lg px-3 py-2 text-sm"
+                  style={{
+                    backgroundColor: colors.surfaceElevated,
+                    border: `1px solid ${CARD_BORDER}`,
+                    color: colors.white,
+                  }}
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm" style={{ color: TEXT_MUTED }}>
+                Program status
+                <select
+                  value={settingsForm.status}
+                  onChange={(e) =>
+                    setSettingsForm((f) => ({
+                      ...f,
+                      status: Number(e.target.value) === 2 ? 2 : 1,
+                    }))
+                  }
+                  className="rounded-lg px-3 py-2 text-sm"
+                  style={{
+                    backgroundColor: colors.surfaceElevated,
+                    border: `1px solid ${CARD_BORDER}`,
+                    color: colors.white,
+                  }}
+                >
+                  <option value={1}>Active</option>
+                  <option value={2}>Inactive</option>
+                </select>
+              </label>
+            </div>
+
+            {settingsError ? (
+              <p className="mt-3 text-sm" style={{ color: colors.dangerSoft }}>
+                {settingsError}
+              </p>
+            ) : null}
+
+            <div className="mt-6 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                disabled={savingSettings}
+                className="px-4 py-2 rounded-lg text-sm font-bold disabled:opacity-50"
+                style={{
+                  border: `1px solid ${CARD_BORDER}`,
+                  color: colors.white,
+                }}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingSettings}
+                className="px-4 py-2 rounded-lg text-sm font-bold disabled:opacity-50"
+                style={{ backgroundColor: ACCENT, color: colors.surfacePanel }}
+              >
+                {savingSettings ? "Saving…" : "Save settings"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </AdminLayout>
   );
 }

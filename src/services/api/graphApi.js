@@ -201,15 +201,189 @@ export function normalizeTopBundles(data, requestedPeriod = "weekly") {
   return { period, items };
 }
 
+function resolvePeriod(data, requestedPeriod = "weekly") {
+  const periodRaw =
+    typeof data?.period === "string" ? data.period.toLowerCase() : requestedPeriod;
+  return GRAPH_PERIODS.includes(periodRaw) ? periodRaw : requestedPeriod;
+}
+
+function normalizeStatSparkBars(bars) {
+  if (!Array.isArray(bars)) return [];
+  return bars.map(normalizeSparkBar).filter(Boolean);
+}
+
+function normalizeDashboardStatCard(row) {
+  if (!row || typeof row !== "object") return null;
+  const key = typeof row.key === "string" ? row.key.trim() : "";
+  if (!key) return null;
+  const label =
+    typeof row.label === "string" && row.label.trim() ? row.label.trim() : key;
+  const value =
+    row.value === null || row.value === undefined || row.value === ""
+      ? "—"
+      : String(row.value);
+  return {
+    key,
+    label,
+    value,
+    spark_bars: normalizeStatSparkBars(row.spark_bars),
+  };
+}
+
+/** Normalize GET /graph/v1/dashboard-stats */
+export function normalizeDashboardStats(data, requestedPeriod = "weekly") {
+  if (!data || typeof data !== "object") {
+    throw Object.assign(new Error("Invalid dashboard stats response."), {
+      status: "CUSTOM_ERROR",
+    });
+  }
+  const period = resolvePeriod(data, requestedPeriod);
+  const cards = Array.isArray(data.cards)
+    ? data.cards.map(normalizeDashboardStatCard).filter(Boolean)
+    : [];
+  return { period, cards };
+}
+
+function normalizeWalletSummaryCard(row) {
+  if (!row || typeof row !== "object") return null;
+  const key = typeof row.key === "string" ? row.key.trim() : "";
+  if (!key) return null;
+  const label =
+    typeof row.label === "string" && row.label.trim() ? row.label.trim() : key;
+  const value =
+    row.value === null || row.value === undefined || row.value === ""
+      ? "—"
+      : String(row.value);
+  const note =
+    typeof row.note === "string" && row.note.trim() ? row.note.trim() : "";
+  return { key, label, value, note };
+}
+
+/** Normalize GET /graph/v1/wallet-summary */
+export function normalizeWalletSummary(data, requestedPeriod = "weekly") {
+  if (!data || typeof data !== "object") {
+    throw Object.assign(new Error("Invalid wallet summary response."), {
+      status: "CUSTOM_ERROR",
+    });
+  }
+  const period = resolvePeriod(data, requestedPeriod);
+  const cards = Array.isArray(data.cards)
+    ? data.cards.map(normalizeWalletSummaryCard).filter(Boolean)
+    : [];
+  return { period, cards };
+}
+
+/** Normalize GET /graph/v1/coin-distribution (same shape as carrot-distribution). */
+export function normalizeCoinDistribution(data, requestedPeriod = "weekly") {
+  return normalizeCarrotDistribution(data, requestedPeriod);
+}
+
+/** Normalize GET /graph/v1/active-players */
+export function normalizeActivePlayers(data, requestedPeriod = "weekly") {
+  if (!data || typeof data !== "object") {
+    throw Object.assign(new Error("Invalid active players response."), {
+      status: "CUSTOM_ERROR",
+    });
+  }
+  const period = resolvePeriod(data, requestedPeriod);
+  const total = toFiniteNumber(data.total);
+  const total_label =
+    typeof data.total_label === "string" && data.total_label.trim()
+      ? data.total_label.trim()
+      : total !== null
+        ? String(total)
+        : "—";
+  const growth_percent = toFiniteNumber(data.growth_percent);
+  const growth_label =
+    typeof data.growth_label === "string" && data.growth_label.trim()
+      ? data.growth_label.trim()
+      : null;
+  return { period, total, total_label, growth_percent, growth_label };
+}
+
+/** Normalize GET /graph/v1/referral-overview */
+export function normalizeReferralOverview(data, requestedPeriod = "weekly") {
+  if (!data || typeof data !== "object") {
+    throw Object.assign(new Error("Invalid referral overview response."), {
+      status: "CUSTOM_ERROR",
+    });
+  }
+  const period = resolvePeriod(data, requestedPeriod);
+  const labelOr = (labelKey, numKey) => {
+    if (typeof data[labelKey] === "string" && data[labelKey].trim()) {
+      return data[labelKey].trim();
+    }
+    const n = toFiniteNumber(data[numKey]);
+    return n === null ? "—" : String(n);
+  };
+  return {
+    period,
+    total_referrals_label: labelOr("total_referrals_label", "total_referrals"),
+    joined_via_referrals_label: labelOr(
+      "joined_via_referrals_label",
+      "joined_via_referrals"
+    ),
+    carrots_rewarded_label: labelOr("carrots_rewarded_label", "carrots_rewarded"),
+    avg_referrals_per_user_label: labelOr(
+      "avg_referrals_per_user_label",
+      "avg_referrals_per_user"
+    ),
+  };
+}
+
+function normalizeTopReferrer(row) {
+  if (!row || typeof row !== "object") return null;
+  const user_id = row.user_id ?? row.id ?? null;
+  const display_name =
+    typeof row.display_name === "string" && row.display_name.trim()
+      ? row.display_name.trim()
+      : typeof row.username === "string" && row.username.trim()
+        ? row.username.trim()
+        : "—";
+  const avatarImage =
+    typeof row.avatar?.image === "string" && row.avatar.image.trim()
+      ? row.avatar.image.trim()
+      : null;
+  return {
+    user_id,
+    display_name,
+    avatar: avatarImage,
+    referred: toFiniteNumber(row.referred) ?? 0,
+    joined: toFiniteNumber(row.joined) ?? 0,
+    earned_label:
+      typeof row.earned_label === "string" && row.earned_label.trim()
+        ? row.earned_label.trim()
+        : "—",
+  };
+}
+
+/** Normalize GET /graph/v1/top-referrers */
+export function normalizeTopReferrers(data, requestedPeriod = "weekly") {
+  if (!data || typeof data !== "object") {
+    throw Object.assign(new Error("Invalid top referrers response."), {
+      status: "CUSTOM_ERROR",
+    });
+  }
+  const period = resolvePeriod(data, requestedPeriod);
+  const items = Array.isArray(data.items)
+    ? data.items.map(normalizeTopReferrer).filter(Boolean)
+    : [];
+  return { period, items };
+}
+
+function graphPeriodParams(period) {
+  return compact({
+    period: GRAPH_PERIODS.includes(period) ? period : "weekly",
+  });
+}
+
 export const graphApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     /** GET /graph/v1/overview?period=weekly|monthly|yearly */
     getDashboardOverview: builder.query({
       query: ({ period = "weekly" } = {}) => ({
         url: "/graph/v1/overview",
-        params: compact({
-          period: GRAPH_PERIODS.includes(period) ? period : "weekly",
-        }),
+        params: graphPeriodParams(period),
       }),
       transformResponse: (response, _meta, arg) =>
         normalizeDashboardOverview(
@@ -221,13 +395,27 @@ export const graphApi = baseApi.injectEndpoints({
       ],
     }),
 
+    /** GET /graph/v1/dashboard-stats?period=weekly|monthly|yearly */
+    getDashboardStats: builder.query({
+      query: ({ period = "weekly" } = {}) => ({
+        url: "/graph/v1/dashboard-stats",
+        params: graphPeriodParams(period),
+      }),
+      transformResponse: (response, _meta, arg) =>
+        normalizeDashboardStats(
+          response?.data ?? response,
+          arg?.period || "weekly"
+        ),
+      providesTags: (_result, _err, arg) => [
+        { type: "DashboardStats", id: arg?.period || "weekly" },
+      ],
+    }),
+
     /** GET /graph/v1/prize-pool?period=weekly|monthly|yearly */
     getPrizePool: builder.query({
       query: ({ period = "weekly" } = {}) => ({
         url: "/graph/v1/prize-pool",
-        params: compact({
-          period: GRAPH_PERIODS.includes(period) ? period : "weekly",
-        }),
+        params: graphPeriodParams(period),
       }),
       transformResponse: (response, _meta, arg) =>
         normalizePrizePool(response?.data ?? response, arg?.period || "weekly"),
@@ -240,9 +428,7 @@ export const graphApi = baseApi.injectEndpoints({
     getCarrotDistribution: builder.query({
       query: ({ period = "weekly" } = {}) => ({
         url: "/graph/v1/carrot-distribution",
-        params: compact({
-          period: GRAPH_PERIODS.includes(period) ? period : "weekly",
-        }),
+        params: graphPeriodParams(period),
       }),
       transformResponse: (response, _meta, arg) =>
         normalizeCarrotDistribution(
@@ -254,13 +440,27 @@ export const graphApi = baseApi.injectEndpoints({
       ],
     }),
 
+    /** GET /graph/v1/coin-distribution?period=weekly|monthly|yearly */
+    getCoinDistribution: builder.query({
+      query: ({ period = "weekly" } = {}) => ({
+        url: "/graph/v1/coin-distribution",
+        params: graphPeriodParams(period),
+      }),
+      transformResponse: (response, _meta, arg) =>
+        normalizeCoinDistribution(
+          response?.data ?? response,
+          arg?.period || "weekly"
+        ),
+      providesTags: (_result, _err, arg) => [
+        { type: "CoinDistribution", id: arg?.period || "weekly" },
+      ],
+    }),
+
     /** GET /graph/v1/top-bundles?period=weekly|monthly|yearly */
     getTopBundles: builder.query({
       query: ({ period = "weekly" } = {}) => ({
         url: "/graph/v1/top-bundles",
-        params: compact({
-          period: GRAPH_PERIODS.includes(period) ? period : "weekly",
-        }),
+        params: graphPeriodParams(period),
       }),
       transformResponse: (response, _meta, arg) =>
         normalizeTopBundles(response?.data ?? response, arg?.period || "weekly"),
@@ -268,12 +468,88 @@ export const graphApi = baseApi.injectEndpoints({
         { type: "TopBundles", id: arg?.period || "weekly" },
       ],
     }),
+
+    /** GET /graph/v1/wallet-summary?period=weekly|monthly|yearly */
+    getWalletSummary: builder.query({
+      query: ({ period = "weekly" } = {}) => ({
+        url: "/graph/v1/wallet-summary",
+        params: graphPeriodParams(period),
+      }),
+      transformResponse: (response, _meta, arg) =>
+        normalizeWalletSummary(
+          response?.data ?? response,
+          arg?.period || "weekly"
+        ),
+      providesTags: (_result, _err, arg) => [
+        { type: "WalletSummary", id: arg?.period || "weekly" },
+      ],
+    }),
+
+    /** GET /graph/v1/active-players?period=weekly|monthly|yearly */
+    getActivePlayers: builder.query({
+      query: ({ period = "weekly" } = {}) => ({
+        url: "/graph/v1/active-players",
+        params: graphPeriodParams(period),
+      }),
+      transformResponse: (response, _meta, arg) =>
+        normalizeActivePlayers(
+          response?.data ?? response,
+          arg?.period || "weekly"
+        ),
+      providesTags: (_result, _err, arg) => [
+        { type: "ActivePlayers", id: arg?.period || "weekly" },
+      ],
+    }),
+
+    /** GET /graph/v1/referral-overview?period=weekly|monthly|yearly */
+    getReferralOverview: builder.query({
+      query: ({ period = "weekly" } = {}) => ({
+        url: "/graph/v1/referral-overview",
+        params: graphPeriodParams(period),
+      }),
+      transformResponse: (response, _meta, arg) =>
+        normalizeReferralOverview(
+          response?.data ?? response,
+          arg?.period || "weekly"
+        ),
+      providesTags: (_result, _err, arg) => [
+        { type: "ReferralOverview", id: arg?.period || "weekly" },
+      ],
+    }),
+
+    /** GET /graph/v1/top-referrers?period=weekly|monthly|yearly&limit=5 */
+    getTopReferrers: builder.query({
+      query: ({ period = "weekly", limit = 5 } = {}) => ({
+        url: "/graph/v1/top-referrers",
+        params: compact({
+          period: GRAPH_PERIODS.includes(period) ? period : "weekly",
+          limit,
+        }),
+      }),
+      transformResponse: (response, _meta, arg) =>
+        normalizeTopReferrers(
+          response?.data ?? response,
+          arg?.period || "weekly"
+        ),
+      providesTags: (_result, _err, arg) => [
+        {
+          type: "TopReferrers",
+          id: `${arg?.period || "weekly"}-${arg?.limit ?? 5}`,
+        },
+      ],
+    }),
   }),
 });
 
 export const {
   useGetDashboardOverviewQuery,
+  useGetDashboardStatsQuery,
   useGetPrizePoolQuery,
   useGetCarrotDistributionQuery,
+  useGetCoinDistributionQuery,
   useGetTopBundlesQuery,
+  useGetWalletSummaryQuery,
+  useGetActivePlayersQuery,
+  useGetReferralOverviewQuery,
+  useGetTopReferrersQuery,
 } = graphApi;

@@ -8,6 +8,7 @@ import "./userRewardApi";
 import "./coinPackageApi";
 import "./paymentApi";
 import "./adminUserApi";
+import "./adminReferralApi";
 import "./graphApi";
 
 export { baseApi } from "./baseApi";

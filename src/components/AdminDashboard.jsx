@@ -8,10 +8,10 @@ import activeGamesIcon from "../assets/stat-active-games.png";
 import carrotIssuedIcon from "../assets/stat-carrot-issued.png";
 import revenueIcon from "../assets/stat-revenue.png";
 import { useGetAdminRecentRedemptionsQuery } from "../services/api/userRewardApi";
-import { useListPaymentsQuery, calculateRevenue } from "../services/api/paymentApi";
 import {
   GRAPH_PERIODS,
   useGetDashboardOverviewQuery,
+  useGetDashboardStatsQuery,
 } from "../services/api/graphApi";
 import { getErrorMessage } from "../lib/apiHelpers";
 import { colors } from "../theme";
@@ -26,64 +26,35 @@ const PERIOD_OPTIONS = [
 
 const GAME_COLOR_FALLBACK = colors.accentSoft;
 
-// Total Users, Active Games, Carrot Issued: in ki API abhi nahi hai, static hain.
-// Revenue ki value API se aati hai (neeche AdminDashboard mein).
-const STATS = [
+/** Visual chrome for KPI cards — values/spark bars come from /graph/v1/dashboard-stats */
+const STAT_CARD_META = [
   {
+    key: "total_users",
     label: "Total Users",
-    value: "1,284,502",
     icon: totalUsersIcon,
     accent: colors.primary,
-    iconBg: colors.primaryBg10, // confirmed: colors.primaryBright @ 10%
-    bars: [
-      { h: 42, o: 0.2 },
-      { h: 63, o: 0.2 },
-      { h: 53, o: 0.4 },
-      { h: 84, o: 0.6 },
-      { h: 100, o: 1 },
-    ],
+    iconBg: colors.primaryBg10,
   },
   {
+    key: "active_games",
     label: "Active Games",
-    value: "42,910",
     icon: activeGamesIcon,
     accent: colors.accentSoft,
-    iconBg: colors.accentBg20, // confirmed: colors.accentPrimary @ 20%
-    bars: [
-      { h: 35, o: 0.2 },
-      { h: 59, o: 0.4 },
-      { h: 82, o: 0.6 },
-      { h: 47, o: 0.8 },
-      { h: 100, o: 1 },
-    ],
+    iconBg: colors.accentBg20,
   },
   {
+    key: "carrot_issued",
     label: "Carrot Issued",
-    value: "2.1 M",
     icon: carrotIssuedIcon,
     accent: colors.chartPurple,
-    iconBg: colors.chartPurpleBg, // not yet confirmed from Figma - placeholder
-    bars: [
-      { h: 56, o: 0.2 },
-      { h: 89, o: 0.4 },
-      { h: 44, o: 0.6 },
-      { h: 100, o: 0.8 },
-      { h: 83, o: 1 },
-    ],
+    iconBg: colors.chartPurpleBg,
   },
   {
+    key: "revenue",
     label: "Revenue",
-    value: "$0",
     icon: revenueIcon,
     accent: colors.dangerSoft,
-    iconBg: colors.dangerSoftBg10, // not yet confirmed from Figma - placeholder
-    bars: [
-      { h: 100, o: 0.2 },
-      { h: 57, o: 0.4 },
-      { h: 86, o: 0.6 },
-      { h: 43, o: 0.8 },
-      { h: 71, o: 1 },
-    ],
+    iconBg: colors.dangerSoftBg10,
   },
 ];
 
@@ -140,10 +111,6 @@ function AvatarImage({ src, alt }) {
       onError={() => setFailed(true)}
     />
   );
-}
-
-function formatRevenue(amount) {
-  return `$${amount.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 }
 
 function StatCard({ label, value, icon, iconBg, bars, accent }) {
@@ -389,12 +356,6 @@ export default function AdminDashboard() {
   const safePeriod = GRAPH_PERIODS.includes(period) ? period : "weekly";
 
   const {
-    data: payments,
-    isLoading: paymentsLoading,
-    isError: paymentsIsError,
-  } = useListPaymentsQuery();
-
-  const {
     data: recentItems,
     isLoading: recentLoading,
     isFetching: recentFetching,
@@ -413,10 +374,24 @@ export default function AdminDashboard() {
     refetch: refetchOverview,
   } = useGetDashboardOverviewQuery({ period: safePeriod });
 
+  const {
+    data: statsData,
+    currentData: statsCurrent,
+    isLoading: statsLoading,
+    isFetching: statsFetching,
+    isError: statsIsError,
+    error: statsError,
+    refetch: refetchStats,
+  } = useGetDashboardStatsQuery({ period: safePeriod });
+
   // Prefer currentData so a previous period's cache never paints for a new period
   const overview =
     overviewCurrent ??
     (overviewData?.period === safePeriod ? overviewData : undefined);
+
+  const dashboardStats =
+    statsCurrent ??
+    (statsData?.period === safePeriod ? statsData : undefined);
 
   const games = overview?.games ?? [];
   const platformBreakdown = overview?.platform_breakdown ?? null;
@@ -433,13 +408,15 @@ export default function AdminDashboard() {
       )
     : "";
 
-  const revenueValue = useMemo(
-    () => (payments ? calculateRevenue(payments) : 0),
-    [payments]
-  );
-
-  const revenueLoading = paymentsLoading;
-  const revenueError = paymentsIsError;
+  const showStatsSkeleton = statsLoading || (statsFetching && !dashboardStats);
+  const showStatsHardError = statsIsError && !dashboardStats;
+  const showStatsSoftError = statsIsError && Boolean(dashboardStats);
+  const statsErrorMessage = statsIsError
+    ? getErrorMessage(
+        statsError,
+        "Unable to load dashboard stats. Please try again."
+      )
+    : "";
 
   const items = recentItems ?? [];
   const showRecentSkeleton = recentLoading && !recentItems;
@@ -450,12 +427,30 @@ export default function AdminDashboard() {
     ? getErrorMessage(recentError, "Unable to load recent redemptions. Please try again.")
     : "";
 
-  const revenueText = revenueLoading
-    ? "..."
-    : revenueError
-      ? "--"
-      : formatRevenue(revenueValue);
-  const stats = STATS.map((s) => (s.label === "Revenue" ? { ...s, value: revenueText } : s));
+  const statsByKey = useMemo(() => {
+    const map = {};
+    (dashboardStats?.cards || []).forEach((card) => {
+      if (card?.key) map[card.key] = card;
+    });
+    return map;
+  }, [dashboardStats]);
+
+  const stats = STAT_CARD_META.map((meta) => {
+    const apiCard = statsByKey[meta.key];
+    const spark = apiCard?.spark_bars || [];
+    return {
+      ...meta,
+      label: apiCard?.label || meta.label,
+      value: showStatsSkeleton
+        ? "…"
+        : showStatsHardError
+          ? "—"
+          : apiCard?.value ?? "—",
+      bars: spark.length
+        ? spark.map((b) => ({ h: b.height, o: b.opacity }))
+        : [{ h: 20, o: 0.2 }, { h: 40, o: 0.3 }, { h: 60, o: 0.5 }, { h: 80, o: 0.7 }, { h: 100, o: 1 }],
+    };
+  });
 
   const recentColumns = useMemo(
     () => [
@@ -563,7 +558,10 @@ export default function AdminDashboard() {
             <PeriodSelect
               value={safePeriod}
               onChange={setPeriod}
-              disabled={showOverviewSkeleton && !overview}
+              disabled={
+                (showOverviewSkeleton && !overview) ||
+                (showStatsSkeleton && !dashboardStats)
+              }
             />
             <button
               type="button"
@@ -580,11 +578,34 @@ export default function AdminDashboard() {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          {stats.map((s) => (
-            <StatCard key={s.label} {...s} />
-          ))}
-        </div>
+        {showStatsSoftError && (
+          <OverviewSoftError
+            message="Dashboard stats couldn’t refresh. Showing the last loaded results."
+            onRetry={() => refetchStats()}
+            isRetrying={statsFetching}
+          />
+        )}
+
+        {showStatsHardError ? (
+          <OverviewHardError
+            title="Couldn’t load dashboard stats"
+            message={statsErrorMessage}
+            onRetry={() => refetchStats()}
+            isRetrying={statsFetching}
+          />
+        ) : (
+          <div
+            className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
+            style={{
+              opacity: statsFetching && dashboardStats && !statsIsError ? 0.9 : 1,
+              transition: "opacity 160ms ease",
+            }}
+          >
+            {stats.map((s) => (
+              <StatCard key={s.key} {...s} />
+            ))}
+          </div>
+        )}
 
         {showOverviewSoftError && (
           <OverviewSoftError

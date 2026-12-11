@@ -37,6 +37,19 @@ export const coinPackageApi = baseApi.injectEndpoints({
         { type: "CoinPackages", id: "LIST" },
       ],
     }),
+
+    /** DELETE /coin-package/v1/delete/{id} — soft-delete */
+    deleteCoinPackage: builder.mutation({
+      query: (id) => ({
+        url: `/coin-package/v1/delete/${encodeURIComponent(id)}`,
+        method: "DELETE",
+      }),
+      transformResponse: (response) => response?.message,
+      invalidatesTags: (_result, _error, id) => [
+        { type: "CoinPackages", id },
+        { type: "CoinPackages", id: "LIST" },
+      ],
+    }),
   }),
 });
 
@@ -44,4 +57,5 @@ export const {
   useGetCoinPackagesQuery,
   useCreateCoinPackageMutation,
   useUpdateCoinPackageMutation,
+  useDeleteCoinPackageMutation,
 } = coinPackageApi;

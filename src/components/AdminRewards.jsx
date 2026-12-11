@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { Gift, CalendarCheck, Pencil, CirclePlus, UploadCloud } from "lucide-react";
+import { Gift, CalendarCheck, Pencil, CirclePlus, UploadCloud, Trash2, X } from "lucide-react";
 import AdminLayout from "./AdminLayout";
 import DataTable from "./ui/DataTable";
 import addRewardIcon from "../assets/add-reward-icon.png";
@@ -7,6 +7,7 @@ import {
   useGetRewardsQuery,
   useCreateRewardMutation,
   useUpdateRewardMutation,
+  useDeleteRewardMutation,
 } from "../services/api/rewardApi";
 import { useGetRewardCategoriesQuery } from "../services/api/rewardCategoryApi";
 import { useListUserRewardsQuery } from "../services/api/userRewardApi";
@@ -72,9 +73,11 @@ export default function AdminRewards() {
 
   const [createReward, { isLoading: creating }] = useCreateRewardMutation();
   const [updateReward, { isLoading: updating }] = useUpdateRewardMutation();
+  const [deleteReward, { isLoading: deleting }] = useDeleteRewardMutation();
   const saving = creating || updating;
 
   const [notice, setNotice] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState(null);
   const [imageFile, setImageFile] = useState(null);
@@ -131,6 +134,19 @@ export default function AdminRewards() {
   function startCreate() {
     resetForm();
     scrollToForm();
+  }
+
+  async function confirmDeleteReward() {
+    if (!deleteTarget?.id || deleting) return;
+    try {
+      const message = await deleteReward(deleteTarget.id).unwrap();
+      setNotice(message || `"${deleteTarget.name || "Reward"}" deleted.`);
+      if (editingId === deleteTarget.id) resetForm();
+      setDeleteTarget(null);
+    } catch (err) {
+      setNotice(getErrorMessage(err, "Failed to delete reward."));
+      setDeleteTarget(null);
+    }
   }
 
   function startEdit(reward) {
@@ -256,32 +272,49 @@ export default function AdminRewards() {
         headerClassName: "py-3 px-5 text-right",
         cellClassName: "py-4 px-5 text-right",
         render: (r) => (
-          <button
-            type="button"
-            onClick={() => startEdit(r)}
-            className="inline-flex items-center gap-1.5 rounded-lg hover:brightness-110 transition"
-            style={{
-              backgroundColor: colors.button,
-              paddingTop: "6px",
-              paddingBottom: "6px",
-              paddingLeft: "16px",
-              paddingRight: "16px",
-              fontFamily: "'Montserrat', sans-serif",
-              fontWeight: 700,
-              fontSize: "16px",
-              lineHeight: "24px",
-              color: colors.white,
-            }}
-          >
-            <Pencil className="w-3.5 h-3.5" />
-            Edit
-          </button>
+          <div className="inline-flex items-center gap-2 justify-end">
+            <button
+              type="button"
+              onClick={() => startEdit(r)}
+              className="inline-flex items-center gap-1.5 rounded-lg hover:brightness-110 transition"
+              style={{
+                backgroundColor: colors.button,
+                paddingTop: "6px",
+                paddingBottom: "6px",
+                paddingLeft: "16px",
+                paddingRight: "16px",
+                fontFamily: "'Montserrat', sans-serif",
+                fontWeight: 700,
+                fontSize: "16px",
+                lineHeight: "24px",
+                color: colors.white,
+              }}
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              Edit
+            </button>
+            <button
+              type="button"
+              onClick={() => setDeleteTarget(r)}
+              disabled={deleting && deleteTarget?.id === r.id}
+              aria-label={`Delete ${r.name || "reward"}`}
+              className="inline-flex items-center justify-center rounded-lg hover:brightness-110 transition disabled:opacity-50"
+              style={{
+                backgroundColor: colors.dangerBg10,
+                color: colors.dangerSoft,
+                width: 36,
+                height: 36,
+              }}
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
         ),
       },
     ],
     // claimedByReward is derived from state.claims in the same render
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [state.claims]
+    [state.claims, deleting, deleteTarget]
   );
 
   return (
@@ -605,6 +638,74 @@ export default function AdminRewards() {
           {saving ? "Saving..." : editingId ? "Save Changes" : "Upload Game"}
         </button>
       </form>
+
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: colors.overlay }}
+          onClick={() => !deleting && setDeleteTarget(null)}
+          role="presentation"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="delete-reward-title"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[420px] rounded-2xl p-6"
+            style={{
+              backgroundColor: colors.surface,
+              border: `1px solid ${colors.border}`,
+              fontFamily: "'Montserrat', sans-serif",
+            }}
+          >
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <h2
+                id="delete-reward-title"
+                className="text-xl font-bold"
+                style={{ color: colors.textPrimary }}
+              >
+                Delete reward?
+              </h2>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleting}
+                aria-label="Close"
+                style={{ color: colors.textSecondary }}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-sm mb-6" style={{ color: colors.textSecondary }}>
+              Delete{" "}
+              <span style={{ color: colors.primaryBright }}>
+                {deleteTarget.name || "this reward"}
+              </span>
+              ? This cannot be undone from the admin UI.
+            </p>
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleting}
+                className="rounded-lg px-5 py-2.5 text-sm font-bold text-white disabled:opacity-50"
+                style={{ backgroundColor: colors.button }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteReward}
+                disabled={deleting}
+                className="rounded-lg px-5 py-2.5 text-sm font-bold disabled:opacity-50"
+                style={{ backgroundColor: colors.dangerSoft, color: colors.surfacePanel }}
+              >
+                {deleting ? "Deleting…" : "Delete"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </AdminLayout>
   );
 }

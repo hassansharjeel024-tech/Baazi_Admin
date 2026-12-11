@@ -5,6 +5,7 @@ import DataTable from "./ui/DataTable";
 import { useGetGamesQuery, useUpdateGameMutation } from "../services/api/gameApi";
 import {
   GRAPH_PERIODS,
+  useGetActivePlayersQuery,
   useGetPrizePoolQuery,
 } from "../services/api/graphApi";
 import { getErrorMessage } from "../lib/apiHelpers";
@@ -248,10 +249,24 @@ export default function AdminGames() {
     refetch: refetchPrizePool,
   } = useGetPrizePoolQuery({ period: safePeriod });
 
+  const {
+    data: activePlayersData,
+    currentData: activePlayersCurrent,
+    isLoading: activePlayersLoading,
+    isFetching: activePlayersFetching,
+    isError: activePlayersIsError,
+    error: activePlayersError,
+    refetch: refetchActivePlayers,
+  } = useGetActivePlayersQuery({ period: safePeriod });
+
   // Prefer currentData so a previous period's cache never paints for a new period
   const prizePool =
     prizePoolCurrent ??
     (prizePoolData?.period === safePeriod ? prizePoolData : undefined);
+
+  const activePlayers =
+    activePlayersCurrent ??
+    (activePlayersData?.period === safePeriod ? activePlayersData : undefined);
 
   const showPrizeSkeleton =
     prizePoolLoading || (prizePoolFetching && !prizePool);
@@ -261,8 +276,21 @@ export default function AdminGames() {
     ? getErrorMessage(prizePoolError, "Unable to load prize pool. Please try again.")
     : "";
 
+  const showActiveSkeleton =
+    activePlayersLoading || (activePlayersFetching && !activePlayers);
+  const showActiveHardError = activePlayersIsError && !activePlayers;
+  const showActiveSoftError = activePlayersIsError && Boolean(activePlayers);
+  const activeErrorMessage = activePlayersIsError
+    ? getErrorMessage(
+        activePlayersError,
+        "Unable to load active players. Please try again."
+      )
+    : "";
+
   const totalLabel = prizePool?.total_label || "—";
   const sparkBars = prizePool?.spark_bars ?? [];
+  const activeTotalLabel = activePlayers?.total_label || "—";
+  const activeGrowthLabel = activePlayers?.growth_label || null;
 
   const gamesQueryArgs = useMemo(() => {
     if (categoryFilter === "all" || categoryFilter === "") return {};
@@ -541,36 +569,68 @@ export default function AdminGames() {
         />
       </div>
 
-      {showPrizeSoftError && (
-        <div
-          className="mb-4 rounded-lg px-4 py-3 text-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-          role="status"
-          style={{
-            fontFamily: FONT,
-            color: colors.warning,
-            backgroundColor: colors.warningBg10,
-            border: `1px solid ${colors.warningBg25}`,
-          }}
-        >
-          <span>Prize pool couldn’t refresh. Showing the last loaded results.</span>
-          <button
-            type="button"
-            onClick={() => refetchPrizePool()}
-            disabled={prizePoolFetching}
-            className="inline-flex items-center gap-2 font-bold hover:underline disabled:opacity-60 shrink-0"
-            style={{ color: colors.warning }}
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${prizePoolFetching ? "animate-spin" : ""}`} aria-hidden />
-            {prizePoolFetching ? "Refreshing…" : "Retry"}
-          </button>
+      {(showPrizeSoftError || showActiveSoftError) && (
+        <div className="mb-4 flex flex-col gap-2">
+          {showActiveSoftError && (
+            <div
+              className="rounded-lg px-4 py-3 text-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+              role="status"
+              style={{
+                fontFamily: FONT,
+                color: colors.warning,
+                backgroundColor: colors.warningBg10,
+                border: `1px solid ${colors.warningBg25}`,
+              }}
+            >
+              <span>Active players couldn’t refresh. Showing the last loaded results.</span>
+              <button
+                type="button"
+                onClick={() => refetchActivePlayers()}
+                disabled={activePlayersFetching}
+                className="inline-flex items-center gap-2 font-bold hover:underline disabled:opacity-60 shrink-0"
+                style={{ color: colors.warning }}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${activePlayersFetching ? "animate-spin" : ""}`} aria-hidden />
+                {activePlayersFetching ? "Refreshing…" : "Retry"}
+              </button>
+            </div>
+          )}
+          {showPrizeSoftError && (
+            <div
+              className="rounded-lg px-4 py-3 text-sm flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+              role="status"
+              style={{
+                fontFamily: FONT,
+                color: colors.warning,
+                backgroundColor: colors.warningBg10,
+                border: `1px solid ${colors.warningBg25}`,
+              }}
+            >
+              <span>Prize pool couldn’t refresh. Showing the last loaded results.</span>
+              <button
+                type="button"
+                onClick={() => refetchPrizePool()}
+                disabled={prizePoolFetching}
+                className="inline-flex items-center gap-2 font-bold hover:underline disabled:opacity-60 shrink-0"
+                style={{ color: colors.warning }}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${prizePoolFetching ? "animate-spin" : ""}`} aria-hidden />
+                {prizePoolFetching ? "Refreshing…" : "Retry"}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
-      {/* Active Players remains static until its API is available; Prize Pool is live */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-6">
         <div
           className="rounded-2xl p-6"
-          style={{ backgroundColor: colors.surface, border: `1px solid ${colors.border}` }}
+          style={{
+            backgroundColor: colors.surface,
+            border: `1px solid ${colors.border}`,
+            opacity: activePlayersFetching && activePlayers && !activePlayersIsError ? 0.9 : 1,
+            transition: "opacity 160ms ease",
+          }}
         >
           <div
             className="w-8 h-8 rounded-lg flex items-center justify-center mb-4"
@@ -592,31 +652,51 @@ export default function AdminGames() {
           >
             Active Players
           </p>
-          <div className="flex items-baseline gap-2">
-            <p
-              style={{
-                fontFamily: FONT,
-                fontWeight: 700,
-                fontSize: "48px",
-                lineHeight: "56px",
-                letterSpacing: "-0.96px",
-                color: colors.white,
-              }}
-            >
-              12.4k
-            </p>
-            <span
-              style={{
-                fontFamily: FONT,
-                fontWeight: 700,
-                fontSize: "14px",
-                lineHeight: "20px",
-                color: colors.primaryDark,
-              }}
-            >
-              +18% ↑
-            </span>
-          </div>
+          {showActiveHardError ? (
+            <div className="flex flex-col gap-2">
+              <p className="text-sm" style={{ fontFamily: FONT, color: colors.dangerSoft }}>
+                {activeErrorMessage}
+              </p>
+              <button
+                type="button"
+                onClick={() => refetchActivePlayers()}
+                disabled={activePlayersFetching}
+                className="inline-flex items-center gap-2 text-sm font-bold hover:underline disabled:opacity-60 self-start"
+                style={{ color: colors.primaryBright, fontFamily: FONT }}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${activePlayersFetching ? "animate-spin" : ""}`} aria-hidden />
+                {activePlayersFetching ? "Retrying…" : "Retry"}
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-baseline gap-2">
+              <p
+                style={{
+                  fontFamily: FONT,
+                  fontWeight: 700,
+                  fontSize: "48px",
+                  lineHeight: "56px",
+                  letterSpacing: "-0.96px",
+                  color: colors.white,
+                }}
+              >
+                {showActiveSkeleton ? "…" : activeTotalLabel}
+              </p>
+              {activeGrowthLabel ? (
+                <span
+                  style={{
+                    fontFamily: FONT,
+                    fontWeight: 700,
+                    fontSize: "14px",
+                    lineHeight: "20px",
+                    color: colors.primaryDark,
+                  }}
+                >
+                  {activeGrowthLabel}
+                </span>
+              ) : null}
+            </div>
+          )}
         </div>
 
         <div

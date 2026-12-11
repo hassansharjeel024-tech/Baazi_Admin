@@ -1,4 +1,5 @@
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { logout as clearSession } from "../services/authService";
 import adminAvatar from "../assets/admin-avatar.png";
 import navDashboard from "../assets/nav-dashboard.png";
 import navUsers from "../assets/nav-users.png";
@@ -36,6 +37,12 @@ const NAV_ITEMS = [
 
 function Sidebar() {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+
+  function handleLogout() {
+    clearSession();
+    navigate("/admin/login", { replace: true });
+  }
 
   return (
     <aside
@@ -130,7 +137,15 @@ function Sidebar() {
             </p>
           </div>
         </div>
-        <img src={navLogout} alt="Log out" className="w-4 h-4 object-contain shrink-0" />
+        <button
+          type="button"
+          onClick={handleLogout}
+          aria-label="Log out"
+          title="Log out"
+          className="shrink-0 p-1 rounded hover:brightness-125 transition"
+        >
+          <img src={navLogout} alt="" className="w-4 h-4 object-contain" />
+        </button>
       </div>
     </aside>
   );
