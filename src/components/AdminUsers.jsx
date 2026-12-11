@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   Download,
   Eye,
@@ -20,6 +20,7 @@ import {
   useListAdminUsersQuery,
   useExportAdminUsersCsvMutation,
   ADMIN_USER_STATUS,
+  ADMIN_USER_PERIODS,
 } from "../services/api/adminUserApi";
 import { downloadBlob, getErrorMessage } from "../lib/apiHelpers";
 
@@ -49,6 +50,7 @@ const STATUS_FILTER_OPTIONS = [
   { value: String(ADMIN_USER_STATUS.ALL), label: "All Statuses" },
   { value: String(ADMIN_USER_STATUS.ACTIVE), label: "Active" },
   { value: String(ADMIN_USER_STATUS.BANNED), label: "Banned" },
+  { value: String(ADMIN_USER_STATUS.UNVERIFIED), label: "Unverified" },
 ];
 
 const PERIOD_GROWTH_LABEL = {
@@ -61,6 +63,7 @@ const STATUS_STYLE = {
   Active: { color: LIME_PILL, border: colors.primaryBg20, bg: colors.primaryBg10 },
   Banned: { color: colors.dangerBanned, border: colors.dangerBorder, bg: BANNED_TINT },
   Inactive: { color: colors.dangerBanned, border: colors.dangerBorder, bg: BANNED_TINT },
+  Unverified: { color: colors.warning, border: colors.warningBg20, bg: colors.warningBg20 },
 };
 
 const FALLBACK_STATUS_STYLE = {
@@ -221,7 +224,9 @@ function StatCardSkeleton() {
 }
 
 export default function AdminUsers() {
-  const [period, setPeriod] = useState("weekly");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const periodParam = searchParams.get("period");
+  const period = ADMIN_USER_PERIODS.includes(periodParam) ? periodParam : "weekly";
   const [statusFilter, setStatusFilter] = useState(String(ADMIN_USER_STATUS.ALL));
   const [searchInput, setSearchInput] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
@@ -238,7 +243,13 @@ export default function AdminUsers() {
   }, [searchInput]);
 
   function changePeriod(value) {
-    setPeriod(value);
+    const next = new URLSearchParams(searchParams);
+    if (ADMIN_USER_PERIODS.includes(value) && value !== "weekly") {
+      next.set("period", value);
+    } else {
+      next.delete("period");
+    }
+    setSearchParams(next, { replace: true });
     setPage(1);
   }
 
@@ -385,7 +396,12 @@ export default function AdminUsers() {
         cellClassName: "py-4",
         skeletonWidth: "70%",
         render: (u) => {
-          const name = u.display_name || u.username || "—";
+          const raw =
+            u.display_name || u.username || u.name || u.email || "";
+          const name =
+            raw && String(raw).trim() && String(raw) !== "undefined"
+              ? String(raw).trim()
+              : "—";
           return (
             <div className="flex items-center gap-3">
               <AvatarImage src={u.avatar?.image} alt={name} />
@@ -479,7 +495,9 @@ export default function AdminUsers() {
           if (id === null || id === undefined || id === "") return null;
           return (
             <Link
-              to={`/admin/users/${String(id).replace(/^#/, "")}`}
+              to={`/admin/users/${String(id).replace(/^#/, "")}${
+                period && period !== "weekly" ? `?period=${period}` : ""
+              }`}
               className="text-white/60 hover:text-white transition-colors inline-flex"
               aria-label={`View user ${formatPlayerId(u.player_id ?? id)}`}
             >
@@ -489,7 +507,7 @@ export default function AdminUsers() {
         },
       },
     ],
-    []
+    [period]
   );
 
   return (

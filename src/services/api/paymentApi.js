@@ -1,4 +1,4 @@
-import { compact } from "../../lib/apiHelpers";
+import { asArray, compact } from "../../lib/apiHelpers";
 import { baseApi } from "./baseApi";
 
 export const PAYMENT_STATUS = {
@@ -23,9 +23,9 @@ export const paymentApi = baseApi.injectEndpoints({
         url: "/payment/v1/list",
         params: compact({ user_id, status }),
       }),
-      transformResponse: (response) => response?.data ?? [],
+      transformResponse: (response) => asArray(response?.data),
       providesTags: (result) =>
-        result
+        Array.isArray(result) && result.length
           ? [
               ...result.map(({ id }) => ({ type: "Payments", id })),
               { type: "Payments", id: "LIST" },

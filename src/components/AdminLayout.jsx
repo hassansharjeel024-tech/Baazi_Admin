@@ -1,5 +1,6 @@
-import { Link, useLocation, useNavigate } from "react-router-dom";
-import { logout as clearSession } from "../services/authService";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { logout as clearSession, getCurrentAdmin } from "../services/authService";
 import adminAvatar from "../assets/admin-avatar.png";
 import navDashboard from "../assets/nav-dashboard.png";
 import navUsers from "../assets/nav-users.png";
@@ -30,14 +31,31 @@ const NAV_ITEMS = [
   { label: "Rewards", icon: navRewards, iconActive: navRewardsActive, path: "/admin/rewards" },
   { label: "Redemptions", icon: navRedemptions, iconActive: navRedemptionsActive, path: "/admin/redemptions" },
   { label: "Wallet", icon: navWallet, iconActive: navWalletActive, path: "/admin/wallet" },
-    { label: "Packages", icon: navPackages, iconActive: navPackagesActive, path: "/admin/packages" },
+  { label: "Packages", icon: navPackages, iconActive: navPackagesActive, path: "/admin/packages" },
   { label: "Referrals", icon: navReferrals, iconActive: navReferralsActive, path: "/admin/referrals" },
   { label: "Settings", icon: navSettings, path: "/admin/settings" },
 ];
 
+function adminDisplayName(admin) {
+  if (!admin || typeof admin !== "object") return "Admin";
+  return (
+    admin.display_name ||
+    admin.username ||
+    admin.name ||
+    admin.email ||
+    "Admin"
+  );
+}
+
 function Sidebar() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const admin = getCurrentAdmin();
+  const name = adminDisplayName(admin);
+  const role =
+    admin?.role_label ||
+    admin?.role ||
+    (admin?.is_super_admin ? "Super Admin" : "Admin");
 
   function handleLogout() {
     clearSession();
@@ -69,7 +87,7 @@ function Sidebar() {
 
         <nav className="pl-3 pr-0 flex flex-col gap-1">
           {NAV_ITEMS.map(({ label, icon, iconActive, path }) => {
-            const active = pathname === path;
+            const active = pathname === path || (path !== "/admin/dashboard" && pathname.startsWith(path));
             const iconSrc = active && iconActive ? iconActive : icon;
             return (
               <Link
@@ -106,7 +124,7 @@ function Sidebar() {
         <div className="flex items-center gap-2 min-w-0">
           <img
             src={adminAvatar}
-            alt="Admin Root"
+            alt={name}
             className="w-8 h-8 rounded-full object-cover shrink-0"
             style={{ border: `2px solid ${colors.primary}` }}
           />
@@ -121,7 +139,7 @@ function Sidebar() {
                 color: colors.textPrimary,
               }}
             >
-              Admin Root
+              {name}
             </p>
             <p
               className="truncate"
@@ -133,7 +151,7 @@ function Sidebar() {
                 color: colors.textSecondary,
               }}
             >
-              Super Admin
+              {role}
             </p>
           </div>
         </div>
@@ -152,6 +170,40 @@ function Sidebar() {
 }
 
 function Topbar() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const searchValue = searchParams.get("q") || "";
+  const [bellOpen, setBellOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const bellRef = useRef(null);
+  const helpRef = useRef(null);
+
+  useEffect(() => {
+    function onDocClick(e) {
+      if (bellRef.current && !bellRef.current.contains(e.target)) setBellOpen(false);
+      if (helpRef.current && !helpRef.current.contains(e.target)) setHelpOpen(false);
+    }
+    function onKey(e) {
+      if (e.key === "Escape") {
+        setBellOpen(false);
+        setHelpOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  function onSearchChange(e) {
+    const next = e.target.value;
+    const params = new URLSearchParams(searchParams);
+    if (next.trim()) params.set("q", next);
+    else params.delete("q");
+    setSearchParams(params, { replace: true });
+  }
+
   return (
     <header
       className="h-16 shrink-0 flex items-center justify-between gap-4 px-6 relative z-10"
@@ -160,8 +212,11 @@ function Topbar() {
       <div className="relative flex-1">
         <Search className="w-4 h-4 text-white/40 absolute left-4 top-1/2 -translate-y-1/2" />
         <input
-          type="text"
+          type="search"
+          value={searchValue}
+          onChange={onSearchChange}
           placeholder="Search"
+          aria-label="Search"
           className="w-full text-white text-sm rounded-lg placeholder-white/40 focus:outline-none focus:ring-2 focus:ring-primary-bright"
           style={{
             backgroundColor: colors.accentNav,
@@ -175,13 +230,68 @@ function Topbar() {
       </div>
 
       <div className="flex items-center gap-4 shrink-0">
-        <button className="relative text-white/60 hover:text-white transition-colors">
-          <Bell className="w-5 h-5" />
-          <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-success" />
-        </button>
-        <button className="text-white/60 hover:text-white transition-colors">
-          <HelpCircle className="w-5 h-5" />
-        </button>
+        <div className="relative" ref={bellRef}>
+          <button
+            type="button"
+            aria-label="Notifications"
+            title="Notifications"
+            aria-expanded={bellOpen}
+            onClick={() => {
+              setBellOpen((v) => !v);
+              setHelpOpen(false);
+            }}
+            className="relative text-white/60 hover:text-white transition-colors"
+          >
+            <Bell className="w-5 h-5" />
+            <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-success" />
+          </button>
+          {bellOpen && (
+            <div
+              className="absolute right-0 top-full mt-2 w-72 rounded-xl p-4 shadow-lg z-50"
+              style={{
+                backgroundColor: colors.surfacePanel,
+                border: `1px solid ${colors.border}`,
+              }}
+              role="dialog"
+              aria-label="Notifications"
+            >
+              <p className="text-white text-sm font-semibold mb-2">Notifications</p>
+              <p className="text-white/50 text-sm">No notifications yet.</p>
+            </div>
+          )}
+        </div>
+
+        <div className="relative" ref={helpRef}>
+          <button
+            type="button"
+            aria-label="Help"
+            title="Help"
+            aria-expanded={helpOpen}
+            onClick={() => {
+              setHelpOpen((v) => !v);
+              setBellOpen(false);
+            }}
+            className="text-white/60 hover:text-white transition-colors"
+          >
+            <HelpCircle className="w-5 h-5" />
+          </button>
+          {helpOpen && (
+            <div
+              className="absolute right-0 top-full mt-2 w-72 rounded-xl p-4 shadow-lg z-50"
+              style={{
+                backgroundColor: colors.surfacePanel,
+                border: `1px solid ${colors.border}`,
+              }}
+              role="dialog"
+              aria-label="Help"
+            >
+              <p className="text-white text-sm font-semibold mb-2">Help</p>
+              <p className="text-white/50 text-sm">
+                Need help? Contact support or check the internal wiki.
+              </p>
+            </div>
+          )}
+        </div>
       </div>
     </header>
   );
@@ -193,26 +303,25 @@ export default function AdminLayout({ children }) {
       <Sidebar />
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
         <Topbar />
-               <main
+        <main
           className="flex-1 overflow-y-auto relative flex flex-col"
           style={{ backgroundColor: "#0F111A" }}
         >
-          {/* Figma: Subtle Background Elements = blue grad (#0F111A -> #3B82F6) poori page ki height par */}
           <div
             className="relative flex-1"
-             style={{ backgroundImage: "linear-gradient(180deg, #121827 0%, #23447D 100%)" }}
+            style={{ backgroundImage: "linear-gradient(180deg, #121827 0%, #23447D 100%)" }}
           >
-          <div
-  className="absolute inset-0 pointer-events-none"
-  style={{
-    backgroundImage: `radial-gradient(circle, rgba(255,255,255,0.05) 2.75px, transparent 3.25px)`,
-backgroundSize: "16px 16px",
-    WebkitMaskImage:
-      "linear-gradient(to bottom, black 0px, black 80px, transparent 460px)",
-    maskImage:
-      "linear-gradient(to bottom, black 0px, black 80px, transparent 460px)",
-  }}
-/>
+            <div
+              className="absolute inset-0 pointer-events-none"
+              style={{
+                backgroundImage: `radial-gradient(circle, rgba(255,255,255,0.05) 2.75px, transparent 3.25px)`,
+                backgroundSize: "16px 16px",
+                WebkitMaskImage:
+                  "linear-gradient(to bottom, black 0px, black 80px, transparent 460px)",
+                maskImage:
+                  "linear-gradient(to bottom, black 0px, black 80px, transparent 460px)",
+              }}
+            />
             <div className="relative z-10 p-10 max-w-[1440px] mx-auto">{children}</div>
           </div>
         </main>

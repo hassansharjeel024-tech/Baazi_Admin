@@ -9,6 +9,7 @@ import AdminRedemptions from "./components/AdminRedemptions";
 import AdminWallet from "./components/AdminWallet";
 import AdminPackages from "./components/AdminPackages";
 import AdminReferrals from "./components/AdminReferrals";
+import AdminSettings from "./components/AdminSettings";
 import { isAuthenticated } from "./services/authService";
 
 // Login ke baghair admin pages nahi khulenge
@@ -100,6 +101,14 @@ function App() {
         element={
           <ProtectedRoute>
             <AdminReferrals />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/settings"
+        element={
+          <ProtectedRoute>
+            <AdminSettings />
           </ProtectedRoute>
         }
       />

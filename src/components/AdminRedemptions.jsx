@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { PlusCircle, ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, X } from "lucide-react";
 import AdminLayout from "./AdminLayout";
 import {
   useListUserRewardsQuery,
@@ -69,6 +68,9 @@ function RowActions({ item, busy, onApprove, onReject, onDeliver, onView }) {
         <button disabled={busy} onClick={onReject} className={ACTION_BTN} style={{ backgroundColor: C.slate }}>
           Reject
         </button>
+        <button onClick={onView} className={ACTION_BTN} style={{ backgroundColor: C.slate }}>
+          View
+        </button>
       </div>
     );
   }
@@ -100,8 +102,6 @@ function DetailRow({ label, value }) {
 }
 
 export default function AdminRedemptions() {
-  const navigate = useNavigate();
-
   const {
     data: claimsData,
     isLoading: claimsLoading,
@@ -132,6 +132,7 @@ export default function AdminRedemptions() {
   };
 
   const [filter, setFilter] = useState("");
+  const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [users, setUsers] = useState({}); // id -> user object, ya false agar load na ho saka
   const [actingId, setActingId] = useState(null);
@@ -159,10 +160,37 @@ export default function AdminRedemptions() {
     return [...seen.entries()].map(([id, name]) => ({ id, name }));
   }, [state.rewards, state.items]);
 
-  const filtered = useMemo(
-    () => (filter ? state.items.filter((r) => String(r.reward_id) === filter) : state.items),
-    [state.items, filter]
-  );
+  const filtered = useMemo(() => {
+    let list = state.items;
+    if (filter) list = list.filter((r) => String(r.reward_id) === filter);
+    const q = search.trim().toLowerCase();
+    if (q) {
+      list = list.filter((r) => {
+        const idStr = String(r.id ?? "");
+        const reqLabel = `#rdm-${idStr}`.toLowerCase();
+        const user =
+          `${r.user?.display_name || ""} ${r.user?.username || ""} ${r.user?.email || ""}`.toLowerCase();
+        const reward = String(r.reward?.name || "").toLowerCase();
+        return (
+          idStr.includes(q) ||
+          reqLabel.includes(q) ||
+          `rdm-${idStr}`.includes(q) ||
+          user.includes(q) ||
+          reward.includes(q)
+        );
+      });
+    }
+    return list;
+  }, [state.items, filter, search]);
+
+  useEffect(() => {
+    if (!detail) return undefined;
+    function onKey(e) {
+      if (e.key === "Escape") setDetail(null);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [detail]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -252,18 +280,6 @@ export default function AdminRedemptions() {
               Review and process prize claims from the gaming ecosystem.
             </p>
           </div>
-          <button
-            onClick={() => navigate("/admin/rewards")}
-            className="inline-flex items-center justify-center gap-2 w-[189px] px-6 py-2.5 rounded-full text-base font-bold transition hover:brightness-95"
-            style={{
-              backgroundColor: C.yellow,
-              color: C.navy,
-              boxShadow: `0 0 15px ${colors.primaryGlow}`,
-            }}
-          >
-            <PlusCircle className="w-5 h-5" />
-            Add Reward
-          </button>
         </div>
 
         {notice.text && (
@@ -314,7 +330,7 @@ export default function AdminRedemptions() {
           style={{ backgroundColor: C.card, border: `1px solid ${C.border}` }}
         >
           {/* Filter */}
-          <div className="p-6">
+          <div className="p-6 flex flex-wrap items-center gap-3">
             <div className="relative inline-block">
               <select
                 value={filter}
@@ -341,6 +357,22 @@ export default function AdminRedemptions() {
                 style={{ color: C.text }}
               />
             </div>
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search request ID"
+              aria-label="Search request ID"
+              className="h-[38px] min-w-[200px] flex-1 max-w-sm px-3 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-bright"
+              style={{
+                backgroundColor: C.bar,
+                border: `1px solid ${C.border}`,
+                color: C.text,
+              }}
+            />
           </div>
 
           {/* Table */}

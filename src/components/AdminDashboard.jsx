@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { ChevronDown, Download, RefreshCw, User } from "lucide-react";
 import AdminLayout from "./AdminLayout";
 import DataTable from "./ui/DataTable";
@@ -351,7 +351,25 @@ function PlatformBreakdownSkeleton() {
   );
 }
 
+function downloadCsv(filename, rows) {
+  const escape = (v) => {
+    const s = v == null ? "" : String(v);
+    if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
+    return s;
+  };
+  const csv = rows.map((row) => row.map(escape).join(",")).join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function AdminDashboard() {
+  const [searchParams] = useSearchParams();
+  const searchQuery = (searchParams.get("q") || "").trim().toLowerCase();
   const [period, setPeriod] = useState("weekly");
   const safePeriod = GRAPH_PERIODS.includes(period) ? period : "weekly";
 
@@ -393,7 +411,15 @@ export default function AdminDashboard() {
     statsCurrent ??
     (statsData?.period === safePeriod ? statsData : undefined);
 
-  const games = overview?.games ?? [];
+  const games = useMemo(() => {
+    const list = overview?.games ?? [];
+    if (!searchQuery) return list;
+    return list.filter((g) =>
+      String(g.name || g.title || "")
+        .toLowerCase()
+        .includes(searchQuery)
+    );
+  }, [overview?.games, searchQuery]);
   const platformBreakdown = overview?.platform_breakdown ?? null;
   const platformSegments = platformBreakdown?.segments ?? [];
 
@@ -451,6 +477,27 @@ export default function AdminDashboard() {
         : [{ h: 20, o: 0.2 }, { h: 40, o: 0.3 }, { h: 60, o: 0.5 }, { h: 80, o: 0.7 }, { h: 100, o: 1 }],
     };
   });
+
+  function handleExportReport() {
+    const kpiRows = [
+      ["Metric", "Value"],
+      ...stats.map((s) => [s.label, s.value]),
+    ];
+    const gameRows = [
+      ["Game", "Players", "Category"],
+      ...games.map((g) => [
+        g.name || g.title || "",
+        g.players ?? g.player_count ?? "",
+        g.category?.name || g.category_name || "",
+      ]),
+    ];
+    downloadCsv(`baazi-dashboard-${safePeriod}.csv`, [
+      ...kpiRows,
+      [],
+      ["Top games"],
+      ...gameRows,
+    ]);
+  }
 
   const recentColumns = useMemo(
     () => [
@@ -565,6 +612,7 @@ export default function AdminDashboard() {
             />
             <button
               type="button"
+              onClick={handleExportReport}
               className="flex items-center gap-2 text-sm font-bold px-6 py-2.5 rounded-full hover:brightness-95 transition"
               style={{
                 backgroundColor: colors.primary,
@@ -601,8 +649,8 @@ export default function AdminDashboard() {
               transition: "opacity 160ms ease",
             }}
           >
-            {stats.map((s) => (
-              <StatCard key={s.key} {...s} />
+            {stats.map(({ key, ...card }) => (
+              <StatCard key={key} {...card} />
             ))}
           </div>
         )}
@@ -719,7 +767,10 @@ export default function AdminDashboard() {
                   <DonutChart
                     label={platformBreakdown.highlight_label}
                     pct={platformBreakdown.highlight_pct}
-                    arcPct={platformBreakdown.arc_pct}
+                    arcPct={
+                      platformBreakdown.highlight_pct ??
+                      platformBreakdown.arc_pct
+                    }
                   />
                   <div className="flex flex-col gap-2 mt-8">
                     {platformSegments.length === 0 ? (

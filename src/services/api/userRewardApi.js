@@ -12,7 +12,7 @@ const STAT_KEYS = ["total", "pending", "approved", "rejected"];
 
 /** Normalize / validate admin stats payload; throws on malformed data. */
 export function normalizeAdminRedemptionStats(data) {
-  if (!data || typeof data !== "object") {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
     throw Object.assign(new Error("Invalid redemption stats response."), { status: "CUSTOM_ERROR" });
   }
 
@@ -33,7 +33,7 @@ export function normalizeAdminRedemptionStats(data) {
 
 /** Normalize / validate admin list payload; throws on malformed data. */
 export function normalizeAdminRedemptionList(payload) {
-  if (!payload || typeof payload !== "object") {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     throw Object.assign(new Error("Invalid redemption list response."), { status: "CUSTOM_ERROR" });
   }
 
@@ -93,15 +93,10 @@ export const userRewardApi = baseApi.injectEndpoints({
       }),
       transformResponse: (response) => {
         const data = response?.data;
-        if (!Array.isArray(data)) {
-          throw Object.assign(new Error("Invalid recent redemptions response."), {
-            status: "CUSTOM_ERROR",
-          });
-        }
-        return data;
+        return Array.isArray(data) ? data : [];
       },
       providesTags: (result) =>
-        result
+        Array.isArray(result) && result.length
           ? [
               ...result.map(({ id }) => ({ type: "UserRewards", id })),
               { type: "UserRewards", id: "RECENT" },

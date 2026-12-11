@@ -1,12 +1,13 @@
+import { asArray } from "../../lib/apiHelpers";
 import { baseApi } from "./baseApi";
 
 export const categoryApi = baseApi.injectEndpoints({
   endpoints: (builder) => ({
     getCategories: builder.query({
       query: () => "/category/v1/get",
-      transformResponse: (response) => response?.data ?? [],
+      transformResponse: (response) => asArray(response?.data),
       providesTags: (result) =>
-        result
+        Array.isArray(result) && result.length
           ? [
               ...result.map(({ id }) => ({ type: "Categories", id })),
               { type: "Categories", id: "LIST" },

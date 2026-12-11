@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Download,
   Settings2,
@@ -207,6 +207,13 @@ export default function AdminReferrals() {
       ? period
       : "weekly";
   const [page, setPage] = useState(1);
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchInput.trim()), 400);
+    return () => clearTimeout(t);
+  }, [searchInput]);
 
   const PERIOD_OPTIONS = [
     { value: "weekly", label: "Weekly" },
@@ -277,6 +284,7 @@ export default function AdminReferrals() {
     period: safePeriod,
     page,
     limit: ACTIVITY_PAGE_SIZE,
+    search: debouncedSearch || undefined,
   });
 
   const activityRows = listPayload?.data ?? [];
@@ -565,6 +573,23 @@ export default function AdminReferrals() {
             </p>
           </div>
           <div className="flex items-center gap-3 flex-wrap">
+            <input
+              type="search"
+              value={searchInput}
+              onChange={(e) => {
+                setSearchInput(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search referrals"
+              aria-label="Search referrals"
+              className="rounded-lg px-3 py-2.5 text-sm focus:outline-none min-w-[180px]"
+              style={{
+                ...FONT_MONT,
+                backgroundColor: colors.button,
+                border: `1px solid ${CARD_BORDER}`,
+                color: colors.textLight,
+              }}
+            />
             <div className="relative inline-block">
               <select
                 value={safePeriod}

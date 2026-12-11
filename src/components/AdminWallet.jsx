@@ -191,6 +191,7 @@ export default function AdminWallet() {
 
   const [typeFilter, setTypeFilter] = useState("all");
   const [periodFilter, setPeriodFilter] = useState("all");
+  const [txnSearch, setTxnSearch] = useState("");
   const [carrotPeriod, setCarrotPeriod] = useState("weekly");
   const [coinPeriod, setCoinPeriod] = useState("weekly");
   const [bundlesPeriod, setBundlesPeriod] = useState("weekly");
@@ -374,18 +375,24 @@ export default function AdminWallet() {
 
   const filtered = useMemo(() => {
     const now = new Date();
+    const q = txnSearch.trim().toLowerCase();
     return events.filter((e) => {
       if (typeFilter !== "all" && e.type !== typeFilter) return false;
       const d = new Date(e.date);
       if (periodFilter === "month") {
-        return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth();
+        if (!(d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth())) {
+          return false;
+        }
+      } else if (periodFilter === "30d") {
+        if (!(now - d <= 30 * 24 * 60 * 60 * 1000)) return false;
       }
-      if (periodFilter === "30d") {
-        return now - d <= 30 * 24 * 60 * 60 * 1000;
+      if (q) {
+        const hay = `${e.txn || ""} ${e.userId || ""} ${e.desc || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [events, typeFilter, periodFilter]);
+  }, [events, typeFilter, periodFilter, txnSearch]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
@@ -796,7 +803,23 @@ export default function AdminWallet() {
           <h2 className="font-['Montserrat'] font-bold text-[32px] leading-[40px]" style={{ color: colors.textPrimary }}>
             Recent Economy Events
           </h2>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-4 flex-wrap">
+            <input
+              type="search"
+              value={txnSearch}
+              onChange={(e) => {
+                setTxnSearch(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search transaction ID"
+              aria-label="Search transaction ID"
+              className="h-10 min-w-[180px] px-3 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-primary-bright"
+              style={{
+                backgroundColor: colors.button,
+                border: `1px solid ${BORDER_COLOR}`,
+                color: colors.textLight,
+              }}
+            />
             <Dropdown
               value={typeFilter}
               onChange={(v) => {

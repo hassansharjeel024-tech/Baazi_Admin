@@ -368,6 +368,12 @@ function LoginScreen() {
 
               <button
                 type="button"
+                onClick={() => {
+                  setInfo("");
+                  setError(
+                    "Google sign-in is not available for admin accounts. Please use email and password."
+                  );
+                }}
                 className="w-full text-white font-medium text-sm flex items-center justify-center gap-2 hover:brightness-110 transition-all"
                 style={{
                   backgroundColor: colors.surface,

@@ -5,6 +5,11 @@ export function compact(obj = {}) {
   );
 }
 
+/** Ensure list endpoints always yield an array (avoids .map crashes on object payloads). */
+export function asArray(value) {
+  return Array.isArray(value) ? value : [];
+}
+
 // Image upload wali APIs (multipart/form-data) ke liye
 export function toFormData(values = {}) {
   const fd = new FormData();

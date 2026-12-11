@@ -3,6 +3,7 @@ import { ChevronDown, Gamepad2, Trophy, Pencil, RefreshCw, X } from "lucide-reac
 import AdminLayout from "./AdminLayout";
 import DataTable from "./ui/DataTable";
 import { useGetGamesQuery, useUpdateGameMutation } from "../services/api/gameApi";
+import { useGetCategoriesQuery } from "../services/api/categoryApi";
 import {
   GRAPH_PERIODS,
   useGetActivePlayersQuery,
@@ -14,6 +15,16 @@ import { colors, alpha } from "../theme";
 const FONT = "'Montserrat', sans-serif";
 const EMPTY_GAMES = [];
 const EMPTY_CATEGORIES = [];
+
+function isValidHttpUrl(value) {
+  if (!value || !String(value).trim()) return true;
+  try {
+    const u = new URL(String(value).trim());
+    return u.protocol === "http:" || u.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
 
 const PERIOD_OPTIONS = [
   { value: "weekly", label: "Weekly" },
@@ -309,10 +320,15 @@ export default function AdminGames() {
     refetch: refetchGames,
   } = useGetGamesQuery(gamesQueryArgs);
 
+  const { data: categoriesFromApi } = useGetCategoriesQuery();
+
   // Games rows only from currentData to avoid stale category results
   const games = gamesCurrent?.games ?? EMPTY_GAMES;
-  // Categories can come from any successful payload (list is shared across filters)
+  // Prefer dedicated categories API so options like Action always appear
   const categories =
+    (Array.isArray(categoriesFromApi) && categoriesFromApi.length
+      ? categoriesFromApi
+      : null) ||
     (Array.isArray(gamesCurrent?.category) && gamesCurrent.category.length
       ? gamesCurrent.category
       : null) ||
@@ -345,12 +361,23 @@ export default function AdminGames() {
   );
 
   function openEdit(game) {
-    const categoryId = game?.category?.id;
+    const categoryId = game?.category?.id ?? game?.category_id;
     setEditing(game);
     setForm({
       ...EMPTY_FORM,
       name: game.name || "",
       url: game.url || "",
+      description: game.description || "",
+      carrot:
+        game.carrot === null || game.carrot === undefined ? "" : String(game.carrot),
+      minimum_score:
+        game.minimum_score === null || game.minimum_score === undefined
+          ? ""
+          : String(game.minimum_score),
+      entry_coin:
+        game.entry_coin === null || game.entry_coin === undefined
+          ? ""
+          : String(game.entry_coin),
       total_level:
         game.total_level === null || game.total_level === undefined
           ? ""
@@ -372,8 +399,12 @@ export default function AdminGames() {
   async function handleSave(e) {
     e.preventDefault();
     setFormError("");
+    if (!isValidHttpUrl(form.url)) {
+      setFormError("Enter a valid game URL starting with http:// or https://.");
+      return;
+    }
     try {
-      // khali fields toFormData khud hata deta hai, is liye sirf bhare hue fields jaate hain
+      // Empty fields are omitted by toFormData; only filled fields are sent
       const values = { ...form };
       if (imageFile) values.image = imageFile;
 
@@ -919,7 +950,7 @@ export default function AdminGames() {
                   Edit {editing.name}
                 </h2>
                 <p style={{ fontFamily: FONT, fontSize: "13px", color: colors.textSecondary }}>
-                  Khali chhori hui fields update mein shamil nahi hongi.
+                  Empty fields are omitted from the update.
                 </p>
               </div>
               <button type="button" onClick={closeEdit} aria-label="Close" style={{ color: colors.textSecondary }}>

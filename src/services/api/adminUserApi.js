@@ -7,11 +7,12 @@ import { baseApi } from "./baseApi";
 
 export const ADMIN_USER_PERIODS = ["weekly", "monthly", "yearly"];
 
-/** 0 = All, 1 = Active, 2 = Banned (Inactive) */
+/** 0 = All, 1 = Active, 2 = Banned (Inactive), 3 = Unverified */
 export const ADMIN_USER_STATUS = {
   ALL: 0,
   ACTIVE: 1,
   BANNED: 2,
+  UNVERIFIED: 3,
 };
 
 function toFiniteNumber(raw) {
@@ -42,7 +43,7 @@ export function normalizeAdminUserStats(data, requestedPeriod = "weekly") {
 
 /** Normalize / validate GET /admin-user/v1/list payload (`data.data` + `data.meta`). */
 export function normalizeAdminUserList(payload) {
-  if (!payload || typeof payload !== "object") {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     throw Object.assign(new Error("Invalid user list response."), {
       status: "CUSTOM_ERROR",
     });
@@ -101,7 +102,7 @@ export const adminUserApi = baseApi.injectEndpoints({
         search,
       } = {}) => ({
         url: "/admin-user/v1/list",
-        // status 0 = All — omit from query; only send Active (1) / Banned (2)
+        // status 0 = All — omit from query; send Active (1) / Banned (2) / Unverified (3)
         params: compact({
           period,
           page,

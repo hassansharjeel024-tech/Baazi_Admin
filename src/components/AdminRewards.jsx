@@ -80,6 +80,9 @@ export default function AdminRewards() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [editingId, setEditingId] = useState(null);
+  const [formOpen, setFormOpen] = useState(false);
+  const [existingImageUrl, setExistingImageUrl] = useState("");
+  const [searchInput, setSearchInput] = useState("");
   const [imageFile, setImageFile] = useState(null);
   const [dragOver, setDragOver] = useState(false);
   const [formError, setFormError] = useState("");
@@ -114,6 +117,16 @@ export default function AdminRewards() {
 
   const activeCount = state.rewards.filter((r) => getStatus(r) === "Active").length;
 
+  const searchQuery = searchInput.trim().toLowerCase();
+  const filteredRewards = useMemo(() => {
+    if (!searchQuery) return state.rewards;
+    return state.rewards.filter((r) => {
+      const name = String(r.name || "").toLowerCase();
+      const cat = String(r.category?.name || r.reward_category?.name || "").toLowerCase();
+      return name.includes(searchQuery) || cat.includes(searchQuery);
+    });
+  }, [state.rewards, searchQuery]);
+
   // ---- form helpers ----
   const setField = (key) => (e) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
@@ -128,11 +141,18 @@ export default function AdminRewards() {
     setForm(EMPTY_FORM);
     setEditingId(null);
     setImageFile(null);
+    setExistingImageUrl("");
     setFormError("");
+    setFormOpen(false);
   }
 
   function startCreate() {
-    resetForm();
+    setForm(EMPTY_FORM);
+    setEditingId(null);
+    setImageFile(null);
+    setExistingImageUrl("");
+    setFormError("");
+    setFormOpen(true);
     scrollToForm();
   }
 
@@ -150,17 +170,24 @@ export default function AdminRewards() {
   }
 
   function startEdit(reward) {
+    const categoryId =
+      reward.reward_category_id ?? reward.category?.id ?? reward.reward_category?.id;
     setEditingId(reward.id);
     setForm({
       name: reward.name || "",
       description: reward.description || "",
       carrot: reward.carrot ?? "",
       stock: reward.stock ?? "",
-      reward_category_id: reward.reward_category_id ? String(reward.reward_category_id) : "",
+      reward_category_id:
+        categoryId === null || categoryId === undefined || categoryId === ""
+          ? ""
+          : String(categoryId),
       expires_date: toDateInput(reward.expires_at),
     });
     setImageFile(null);
+    setExistingImageUrl(reward.image || reward.image_url || "");
     setFormError("");
+    setFormOpen(true);
     scrollToForm();
   }
 
@@ -176,17 +203,32 @@ export default function AdminRewards() {
       setFormError("Reward name is required.");
       return;
     }
+    if (form.carrot === "" || !Number.isFinite(Number(form.carrot))) {
+      setFormError("Carrot cost is required.");
+      return;
+    }
+    if (form.stock === "" || !Number.isFinite(Number(form.stock))) {
+      setFormError("Stock quantity is required.");
+      return;
+    }
+    if (!form.reward_category_id) {
+      setFormError("Category is required.");
+      return;
+    }
+    if (!form.expires_date) {
+      setFormError("Expiry date is required.");
+      return;
+    }
 
     try {
-      // khali fields toFormData khud hata deta hai
       const values = {
         name: form.name.trim(),
         description: form.description,
         carrot: form.carrot,
         stock: form.stock,
         reward_category_id: form.reward_category_id,
+        expires_at: `${form.expires_date}T23:59:59`,
       };
-      if (form.expires_date) values.expires_at = `${form.expires_date}T23:59:59`;
       if (imageFile) values.image = imageFile;
 
       if (editingId) {
@@ -465,22 +507,38 @@ export default function AdminRewards() {
         className="rounded-2xl overflow-hidden mb-6"
         style={{ backgroundColor: colors.surface, border: `1px solid ${colors.border}`, paddingTop: "8px" }}
       >
+        <div className="px-5 pb-3">
+          <input
+            type="search"
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+            placeholder="Search rewards"
+            aria-label="Search rewards"
+            className="w-full max-w-sm text-white text-sm px-3.5 py-2.5 rounded-lg placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary-bright"
+            style={fieldStyle()}
+          />
+        </div>
         <DataTable
           tableClassName="w-full text-left min-w-[560px]"
           theadRowStyle={{ backgroundColor: colors.surfaceElevated, borderBottom: `1px solid ${colors.borderOlive}` }}
           columns={rewardColumns}
-          data={state.rewards}
+          data={filteredRewards}
           isLoading={state.loading}
           loadingMessage="Loading rewards..."
           isError={Boolean(state.error)}
           error={state.error}
-          emptyMessage="No rewards yet. Add your first reward below."
+          emptyMessage={
+            searchQuery
+              ? "No rewards match your search."
+              : "No rewards yet. Add your first reward below."
+          }
           divided="top"
           divider={`1px solid ${colors.borderSubtle}`}
         />
       </div>
 
       {/* Add / Edit Reward form */}
+      {formOpen && (
       <form
         ref={formRef}
         onSubmit={handleSubmit}
@@ -492,16 +550,14 @@ export default function AdminRewards() {
             <img src={addRewardIcon} alt="" className="w-4 h-4" />
             {editingId ? "Edit Reward" : "Add new Reward"}
           </h2>
-          {editingId && (
-            <button
-              type="button"
-              onClick={resetForm}
-              className="text-xs font-semibold hover:underline"
-              style={{ color: colors.primary }}
-            >
-              Cancel
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={resetForm}
+            className="text-xs font-semibold hover:underline"
+            style={{ color: colors.primary }}
+          >
+            Cancel
+          </button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
@@ -524,7 +580,7 @@ export default function AdminRewards() {
               rows={3}
               value={form.description}
               onChange={setField("description")}
-              placeholder="Short game description..."
+              placeholder="Short reward description..."
               className="w-full text-white text-sm px-3.5 py-2.5 rounded-lg placeholder-white/30 focus:outline-none focus:ring-2 focus:ring-primary-bright resize-none"
               style={fieldStyle()}
             />
@@ -585,7 +641,16 @@ export default function AdminRewards() {
           </div>
 
           <div className="md:col-span-2">
-            <label className="text-white/50 text-xs font-medium block mb-1.5">Game thumbnail</label>
+            <label className="text-white/50 text-xs font-medium block mb-1.5">Reward image</label>
+            {(imageFile || existingImageUrl) && (
+              <div className="mb-3">
+                <img
+                  src={imageFile ? URL.createObjectURL(imageFile) : existingImageUrl}
+                  alt="Reward preview"
+                  className="h-20 w-20 rounded-lg object-cover"
+                />
+              </div>
+            )}
             <div
               onClick={() => fileInputRef.current?.click()}
               onDragOver={(e) => {
@@ -635,9 +700,10 @@ export default function AdminRewards() {
           className="w-full text-sm font-bold py-3 rounded-lg hover:brightness-95 transition disabled:opacity-60"
           style={{ backgroundColor: colors.primary, color: colors.surfacePanel }}
         >
-          {saving ? "Saving..." : editingId ? "Save Changes" : "Upload Game"}
+          {saving ? "Saving..." : editingId ? "Save Changes" : "Add Reward"}
         </button>
       </form>
+      )}
 
       {deleteTarget && (
         <div

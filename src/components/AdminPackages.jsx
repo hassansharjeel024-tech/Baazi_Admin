@@ -30,6 +30,10 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const EMPTY_LIST = [];
 const MAX_PACK_CARDS = 3;
 
+function coinsLabel(n) {
+  return `${Number(n || 0).toLocaleString()} Coins`;
+}
+
 // Figma ki coin image: teenon pack cards mein yehi dikhegi
 const PACK_IMAGE = packCoinImage;
 
@@ -251,9 +255,9 @@ function PackCard({ pkg, onEdit, onDelete, deleting = false, index = 0 }) {
           </span>
         </div>
 
-        {/* Carrots */}
+        {/* Coins */}
         <div className="flex items-center justify-between mt-4">
-          <span style={packLabelStyle}>Carrots</span>
+          <span style={packLabelStyle}>Coins</span>
           <span
             style={{
               fontFamily: FONT,
@@ -263,7 +267,7 @@ function PackCard({ pkg, onEdit, onDelete, deleting = false, index = 0 }) {
               color: "#FFFFFF",
             }}
           >
-            {Number(pkg.total_coin || 0).toLocaleString()}
+            {Number(pkg.total_coin ?? 0).toLocaleString()}
           </span>
         </div>
 
@@ -361,6 +365,9 @@ export default function AdminPackages() {
 
   const [notice, setNotice] = useState("");
   const [page, setPage] = useState(1);
+  const [packSearch, setPackSearch] = useState("");
+  const [showAllPacks, setShowAllPacks] = useState(false);
+  const inventoryRef = useRef(null);
 
   const [modal, setModal] = useState(null); // { mode: "create" | "edit" | "view", pkg }
   const [form, setForm] = useState(EMPTY_FORM);
@@ -406,7 +413,7 @@ export default function AdminPackages() {
     setFormError("");
 
     if (!form.title.trim() || !form.key.trim() || form.total_coin === "" || form.price === "") {
-      setFormError("Title, SKU key, amount and price are required.");
+      setFormError("Title, SKU key, coins amount and price are required.");
       return;
     }
     if (modal.mode === "create" && !imageFile) {
@@ -443,17 +450,34 @@ export default function AdminPackages() {
     }
   }
 
+  const packQuery = packSearch.trim().toLowerCase();
+  const filteredPackages = useMemo(() => {
+    if (!packQuery) return packages;
+    return packages.filter((p) => {
+      const title = String(p.title || "").toLowerCase();
+      const key = String(p.key || "").toLowerCase();
+      return title.includes(packQuery) || key.includes(packQuery);
+    });
+  }, [packages, packQuery]);
+
+  const visiblePackCards = showAllPacks
+    ? filteredPackages
+    : filteredPackages.slice(0, MAX_PACK_CARDS);
+  const hiddenPackCount = Math.max(0, filteredPackages.length - MAX_PACK_CARDS);
+
   // ---- table pagination ----
-  const totalPages = Math.max(1, Math.ceil(packages.length / PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(filteredPackages.length / PAGE_SIZE));
   const safePage = Math.min(page, totalPages);
 
   const pageItems = useMemo(
-    () => packages.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
-    [packages, safePage]
+    () =>
+      filteredPackages.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE),
+    [filteredPackages, safePage]
   );
 
-  const from = packages.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
-  const to = Math.min(safePage * PAGE_SIZE, packages.length);
+  const from =
+    filteredPackages.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1;
+  const to = Math.min(safePage * PAGE_SIZE, filteredPackages.length);
   const startNum = Math.max(1, Math.min(safePage - 1, totalPages - 2));
   const pageNumbers = Array.from({ length: Math.min(3, totalPages) }, (_, i) => startNum + i);
 
@@ -518,17 +542,36 @@ export default function AdminPackages() {
             tag="Circulation"
             tagBg="rgba(180,197,255,0.1)"
             tagColor="#B4C5FF"
-            label="Carrots Issued (24H)"
+            label="Coins Issued (24H)"
             value={coinsValue}
           />
         </div>
 
         {/* Active Coin Packs */}
-        <div className="flex items-center gap-2 mb-4">
-          <LayoutGrid className="w-4 h-4" style={{ color: C.yellow }} />
-          <h2 className="text-lg leading-6 font-semibold" style={{ color: "#FFFFFF" }}>
-            Active Coin Packs
-          </h2>
+        <div className="flex items-center justify-between gap-3 mb-4 flex-wrap">
+          <div className="flex items-center gap-2">
+            <LayoutGrid className="w-4 h-4" style={{ color: C.yellow }} />
+            <h2 className="text-lg leading-6 font-semibold" style={{ color: "#FFFFFF" }}>
+              Active Coin Packs
+            </h2>
+          </div>
+          <input
+            type="search"
+            value={packSearch}
+            onChange={(e) => {
+              setPackSearch(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Search packages"
+            aria-label="Search packages"
+            className="rounded-lg px-3 py-2 text-sm focus:outline-none min-w-[180px]"
+            style={{
+              backgroundColor: C.field,
+              border: `1px solid ${C.border}`,
+              color: C.primary,
+              fontFamily: FONT,
+            }}
+          />
         </div>
 
         {loading && (
@@ -544,7 +587,7 @@ export default function AdminPackages() {
 
         {!loading && !error && (
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6 mb-10 items-stretch">
-                        {packages.slice(0, MAX_PACK_CARDS).map((p, i) => (
+                        {visiblePackCards.map((p, i) => (
               <PackCard
                 key={p.id}
                 pkg={p}
@@ -588,7 +631,7 @@ export default function AdminPackages() {
                   color: C.grey,
                 }}
               >
-                Create a new carrot coin bundle with custom pricing.
+                Create a new coin bundle with custom pricing.
               </p>
               <button
                 type="button"
@@ -614,8 +657,25 @@ export default function AdminPackages() {
           </div>
         )}
 
+        {!loading && !error && hiddenPackCount > 0 && !showAllPacks && (
+          <div className="mb-8">
+            <button
+              type="button"
+              onClick={() => {
+                setShowAllPacks(true);
+                inventoryRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+              }}
+              className="text-sm font-semibold hover:underline"
+              style={{ color: C.lime, fontFamily: FONT }}
+            >
+              View all {filteredPackages.length} packs
+            </button>
+          </div>
+        )}
+
         {/* Inventory Management */}
         <div
+          ref={inventoryRef}
           className="rounded-xl overflow-hidden"
           style={{ backgroundColor: C.card, border: `1px solid ${C.border}` }}
         >
@@ -677,7 +737,7 @@ export default function AdminPackages() {
                   </tr>
                 )}
 
-                {!loading && !error && packages.length === 0 && (
+                {!loading && !error && filteredPackages.length === 0 && (
                   <tr className="h-20">
                     <td colSpan={6} className="pl-6 text-sm" style={{ color: C.grey }}>
                       No packages yet. Create your first pack.
@@ -721,7 +781,7 @@ export default function AdminPackages() {
                           padding: "2.5px 12px",
                         }}
                       >
-                        {Number(p.total_coin || 0).toLocaleString()} Carrots
+                        {coinsLabel(p.total_coin)}
                       </span>
                     </td>
 
@@ -817,7 +877,7 @@ export default function AdminPackages() {
             style={{ borderTop: `1px solid ${C.border}` }}
           >
             <span className="text-base leading-6 font-medium" style={{ color: C.grey }}>
-              Showing {from}-{to} of {packages.length} packages
+              Showing {from}-{to} of {filteredPackages.length} packages
             </span>
             <div className="flex items-center gap-1.5">
               <button
@@ -900,7 +960,7 @@ export default function AdminPackages() {
               <Field label="Currency">
                 <input style={inputStyle} value={form.currency} onChange={setField("currency")} disabled={isView} />
               </Field>
-              <Field label="Amount (carrots)">
+              <Field label="Amount (coins)">
                 <input
                   type="number"
                   min="0"

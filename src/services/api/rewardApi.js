@@ -1,4 +1,4 @@
-import { compact, toFormData } from "../../lib/apiHelpers";
+import { asArray, compact, toFormData } from "../../lib/apiHelpers";
 import { baseApi } from "./baseApi";
 
 export const rewardApi = baseApi.injectEndpoints({
@@ -8,9 +8,9 @@ export const rewardApi = baseApi.injectEndpoints({
         url: "/reward/v1/list",
         params: compact({ reward_category_id }),
       }),
-      transformResponse: (response) => response?.data ?? [],
+      transformResponse: (response) => asArray(response?.data),
       providesTags: (result) =>
-        result
+        Array.isArray(result) && result.length
           ? [
               ...result.map(({ id }) => ({ type: "Rewards", id })),
               { type: "Rewards", id: "LIST" },

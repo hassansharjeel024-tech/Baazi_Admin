@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import {
   Mail,
   Calendar,
@@ -169,8 +169,13 @@ function isNegativeAmount(label, type) {
 }
 
 function mapFeedItem(row, index, defaults = {}) {
+  const nestedRewardName =
+    row?.reward && typeof row.reward === "object"
+      ? row.reward.name || row.reward.title || row.reward.reward_name || ""
+      : "";
   const title = displayText(
-    pickField(row, ["title", "name", "reward_name", "task_name", "label"], ""),
+    nestedRewardName ||
+      pickField(row, ["title", "name", "reward_name", "task_name", "label"], ""),
     defaults.title || "Activity"
   );
   const subtitleParts = [
@@ -531,10 +536,12 @@ function matchesRoute(profile, routeId) {
 
 export default function AdminUserProfile() {
   const { id: routeId } = useParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const userId = routeId ? String(routeId).replace(/^#/, "") : "";
+  const periodParam = searchParams.get("period");
+  const period = ADMIN_USER_PERIODS.includes(periodParam) ? periodParam : "weekly";
 
   const [activeTab, setActiveTab] = useState("transactions");
-  const [period, setPeriod] = useState("weekly");
   const [page, setPage] = useState(1);
   const [notice, setNotice] = useState({ type: "", text: "" });
   const [confirmDialog, setConfirmDialog] = useState(null); // "ban" | "unban" | "reset" | null
@@ -544,11 +551,21 @@ export default function AdminUserProfile() {
   const [passwordCopied, setPasswordCopied] = useState(false);
   const [syncedUserId, setSyncedUserId] = useState(userId);
 
+  function setPeriod(value) {
+    const next = new URLSearchParams(searchParams);
+    if (ADMIN_USER_PERIODS.includes(value) && value !== "weekly") {
+      next.set("period", value);
+    } else {
+      next.delete("period");
+    }
+    setSearchParams(next, { replace: true });
+    setPage(1);
+  }
+
   if (syncedUserId !== userId) {
     setSyncedUserId(userId);
     setPage(1);
     setActiveTab("transactions");
-    setPeriod("weekly");
     setNotice({ type: "", text: "" });
     setConfirmDialog(null);
     setResetPasswordInput("");
@@ -976,7 +993,7 @@ export default function AdminUserProfile() {
       <div className="flex items-start justify-between mb-6 flex-wrap gap-3">
         <div>
           <Link
-            to="/admin/users"
+            to={`/admin/users${period && period !== "weekly" ? `?period=${period}` : ""}`}
             className="inline-flex items-center gap-1 text-sm mb-2 hover:underline"
             style={{ color: colors.textSecondary }}
           >
