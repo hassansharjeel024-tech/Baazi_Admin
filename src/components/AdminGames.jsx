@@ -16,16 +16,6 @@ const FONT = "'Montserrat', sans-serif";
 const EMPTY_GAMES = [];
 const EMPTY_CATEGORIES = [];
 
-function isValidHttpUrl(value) {
-  if (!value || !String(value).trim()) return true;
-  try {
-    const u = new URL(String(value).trim());
-    return u.protocol === "http:" || u.protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
 const PERIOD_OPTIONS = [
   { value: "weekly", label: "Weekly" },
   { value: "monthly", label: "Monthly" },
@@ -399,13 +389,11 @@ export default function AdminGames() {
   async function handleSave(e) {
     e.preventDefault();
     setFormError("");
-    if (!isValidHttpUrl(form.url)) {
-      setFormError("Enter a valid game URL starting with http:// or https://.");
-      return;
-    }
     try {
       // Empty fields are omitted by toFormData; only filled fields are sent
-      const values = { ...form };
+      // Game URL is locked in the edit form and must not be sent on update
+      const { url: _lockedUrl, ...editable } = form;
+      const values = { ...editable };
       if (imageFile) values.image = imageFile;
 
       await updateGame({ id: editing.id, values }).unwrap();
@@ -963,7 +951,18 @@ export default function AdminGames() {
                 <input style={inputStyle} value={form.name} onChange={setField("name")} />
               </Field>
               <Field label="Game URL" full>
-                <input style={inputStyle} value={form.url} onChange={setField("url")} />
+                <input
+                  style={{
+                    ...inputStyle,
+                    opacity: 0.7,
+                    cursor: "not-allowed",
+                    color: colors.textSecondary,
+                  }}
+                  value={form.url}
+                  disabled
+                  readOnly
+                  aria-readonly="true"
+                />
               </Field>
               <Field label="Description" full>
                 <textarea
